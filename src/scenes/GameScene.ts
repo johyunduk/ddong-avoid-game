@@ -23,7 +23,7 @@ import { getExtremeCharBest, updateExtremeCharBest } from '../utils/extremeCharB
 import { submitSkor, type SkorSubmitResponse, getQuestProgressCache, setQuestProgressCache, estimateQuestRewards } from '../utils/skor';
 import { CHARACTERS, getSafeSelectedCharacter, getCharacterDef, getDuplicateCount, getAwakeningLevel, getGradeImgKey } from '../utils/character';
 import { getAwakeningSpeedBonus } from '../config/awakening';
-import { getSafeSelectedWallpaper, getWallpaperDef } from '../utils/wallpaper';
+import { getSafeSelectedWallpaper, getWallpaperDef, WALLPAPERS } from '../utils/wallpaper';
 import { getSynergy, type WallpaperSynergy } from '../config/synergyMap';
 import { isChristmasSeason } from '../utils/seasonChecker';
 import type { CharacterAbility, GameSceneAPI } from '../abilities/types';
@@ -35,7 +35,7 @@ import { ensureCharAnims } from '../utils/charAnim';
 import { loadCharacterAssets, releaseHeavyCharacterAssets } from '../utils/characterAssets';
 import BaseScene from './BaseScene';
 import { ACTIVE_BTN } from '../config/activeButton';
-import { addBackground } from '../utils/background';
+import { addBackground, seasonalBackground, releaseStageBackgrounds, fallbackBackground } from '../utils/background';
 import { GameOverView, prefetchGameOverArt, releaseGameOverArt, type RankValue } from './gameOver/GameOverView';
 import { HudView, HUD_BOTTOM } from './hud/HudView';
 import { bakeButton, bakeRadialGlow, bakeRoundedImage } from '../utils/buttonSkin';
@@ -307,9 +307,11 @@ export default class GameScene extends BaseScene {
     loadCharacterAssets(this, this.selectedCharId);
 
     // 선택된 배경화면 조건부 로딩 (DifficultySelectScene에서 미리 로드 안 된 경우 fallback)
+    // 시즌(12 · 1월)엔 그 배경화면의 크리스마스판 한 장 — 원래 그림은 받지 않는다(텍스처 한 장 ≈ GPU 3MB)
     const wpDef = this.selectedWpId ? getWallpaperDef(this.selectedWpId) : null;
-    if (wpDef && !this.textures.exists(wpDef.bgKey)) {
-      this.load.image(wpDef.bgKey, wpDef.bgPath);
+    const wpBg = wpDef ? seasonalBackground(wpDef.bgKey, wpDef.bgPath, isChristmasSeason()) : null;
+    if (wpBg && !this.textures.exists(wpBg.key)) {
+      this.load.image(wpBg.key, wpBg.path);
     }
 
     // DifficultySelectScene에서 미리 로딩됨. 캐시에 없을 경우에만 fallback 로딩.
@@ -321,8 +323,10 @@ export default class GameScene extends BaseScene {
     } else if (this.difficulty === Difficulty.EXTREME && !this.textures.exists('background2')) {
       this.load.image('background2', 'assets/backgrounds/background2.webp');
     }
-    if (this.difficulty === Difficulty.EXTREME && isChristmasSeason() && !this.textures.exists('xmas_background')) {
-      this.load.image('xmas_background', 'assets/backgrounds/xmas_background.webp');
+    // 크리스마스판 기본 배경 — 시즌이고 배경화면을 안 꼈을 때 이 판 난이도의 한 장만(배경화면을 꼈으면 위에서 그쪽 크리스마스판을 받았다)
+    if (isChristmasSeason() && !wpDef) {
+      const def = this.defaultBackground();
+      if (!this.textures.exists(def.key)) this.load.image(def.key, def.path);
     }
 
     if (!this.textures.exists('poop')) this.load.image('poop', 'assets/poops/poop.webp');
@@ -366,12 +370,17 @@ export default class GameScene extends BaseScene {
       : 'chibi';
   }
 
-  private getDefaultBackgroundKey(): string {
+  /** 난이도별 원래 기본 배경 키 — 크리스마스판을 못 받았을 때 떨어질 자리 */
+  private baseBackgroundKey(): string {
     if (this.difficulty === Difficulty.NORMAL) return 'background3';
-    if (this.difficulty === Difficulty.EXTREME) {
-      return isChristmasSeason() ? 'xmas_background' : 'background2';
-    }
+    if (this.difficulty === Difficulty.EXTREME) return 'background2';
     return 'background'; // EASY / HARD
+  }
+
+  /** 이 판의 기본 배경 — 시즌이면 크리스마스판(대표 12-02, 예전엔 EXTREME 만 배경 I 눈판 xmas_background) */
+  private defaultBackground(): { key: string; path: string } {
+    const key = this.baseBackgroundKey();
+    return seasonalBackground(key, `assets/backgrounds/${key}.webp`, isChristmasSeason());
   }
 
   create() {
@@ -395,10 +404,14 @@ export default class GameScene extends BaseScene {
     this.charHighScoreAtStart = this.charHighScore;
 
     // 배경 이미지: 선택된 배경화면 우선, 없으면 난이도별 기본
+    // 시즌이면 크리스마스판 — 그 그림을 못 받았으면(네트워크) 원래 배경화면 → 크리스마스 기본 → 원래 기본 순으로 있는 것,
+    // 다 없으면 하늘색 단색 판. 정한 뒤 앞 판들이 남긴 큰 배경(_xmas · 배경화면 원본)은 내린다
     const wpDefForBg = this.selectedWpId ? getWallpaperDef(this.selectedWpId) : null;
-    const backgroundKey = (wpDefForBg && this.textures.exists(wpDefForBg.bgKey))
-      ? wpDefForBg.bgKey
-      : this.getDefaultBackgroundKey();
+    const xmas = isChristmasSeason();
+    const wpPick = wpDefForBg ? seasonalBackground(wpDefForBg.bgKey, wpDefForBg.bgPath, xmas).key : null;
+    const backgroundKey = [wpPick, wpDefForBg?.bgKey, this.defaultBackground().key, this.baseBackgroundKey()]
+      .find((k): k is string => !!k && this.textures.exists(k)) ?? fallbackBackground(this);
+    releaseStageBackgrounds(this, backgroundKey, WALLPAPERS.map(w => w.bgKey));
 
     const W = this.scale.width;
     const H = this.scale.height;

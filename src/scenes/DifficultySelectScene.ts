@@ -3,7 +3,7 @@ import { Difficulty, GameMode, DIFFICULTIES, type DifficultyConfig } from '../ty
 import { isChristmasSeason } from '../utils/seasonChecker';
 import { getSafeSelectedWallpaper, getWallpaperDef } from '../utils/wallpaper';
 import BaseScene from './BaseScene';
-import { addBackground } from '../utils/background';
+import { addBackground, seasonalBackground } from '../utils/background';
 import { getHighScore } from '../utils/localStorage';
 import { bakeButton, gradientText, wireButton, type ButtonSkin } from '../utils/buttonSkin';
 import { DIFFICULTY_TIER, type Tier } from '../utils/difficultyTheme';
@@ -59,9 +59,11 @@ export default class DifficultySelectScene extends BaseScene {
   preload() {
     // 선택된 배경화면 미리 로딩 (GameScene 진입 전 캐싱)
     const wpId = getSafeSelectedWallpaper();
+    // 시즌(12 · 1월)엔 GameScene 이 깔 크리스마스판을 받는다 — 기본 배경의 크리스마스판은 난이도를 고른 뒤 GameScene 이 한 장만 받는다
     const wpDef = wpId ? getWallpaperDef(wpId) : null;
-    if (wpDef && !this.textures.exists(wpDef.bgKey)) {
-      this.load.image(wpDef.bgKey, wpDef.bgPath);
+    const wpBg = wpDef ? seasonalBackground(wpDef.bgKey, wpDef.bgPath, isChristmasSeason()) : null;
+    if (wpBg && !this.textures.exists(wpBg.key)) {
+      this.load.image(wpBg.key, wpBg.path);
     }
 
     // 난이도 선택 화면 배경
@@ -80,10 +82,6 @@ export default class DifficultySelectScene extends BaseScene {
 
     // ── 게임 에셋 미리 로딩 (캐시된 항목은 건너뜀) ──
     if (this.gameMode === GameMode.CLASSIC) {
-      if (isChristmasSeason() && !this.textures.exists('xmas_background')) {
-        this.load.image('xmas_background', 'assets/backgrounds/xmas_background.webp');
-      }
-
       // 똥 이미지
       if (!this.textures.exists('poop_sunglass2')) this.load.image('poop_sunglass2', 'assets/poops/poop_sunglass2.webp');
       if (!this.textures.exists('poop_smile')) this.load.image('poop_smile', 'assets/poops/poop_smile.webp');
