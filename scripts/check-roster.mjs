@@ -332,6 +332,8 @@ for (const [path, next, what] of outputs()) {
     'src/data/releaseNotes.ts#RELEASE_NOTES',                   // 버전별 발표 기록 (값을 박아 둔다)
     'src/config/banners.ts#BANNERS',                            // 뽑기 배너 정본 (픽업 id 나열이 정당하다)
     'supabase/functions/_shared/banners.ts#BANNERS',            // 그 생성물
+    'src/tutorial/Tutorial.ts#STORY',                           // 1화 대사 대본 — 줄마다 말하는 사람 id(광부 · 치비 · 루트), 명단 복제가 아니다
+    'src/tutorial/Tutorial.ts#OUTRO',                           // 같은 대본의 끝 대사
   ]);
 
   /**

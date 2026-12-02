@@ -3,6 +3,7 @@ import BaseScene from './BaseScene';
 import { addBackground } from '../utils/background';
 import { RELEASE_NOTES } from '../data/releaseNotes';
 import { DPR } from '../utils/hidpi';
+import { shouldStartEp1, startEp1 } from '../tutorial/progress';
 
 /**
  * 타이틀 (홈 전 화면) — 대표 확정 2026-11-22. BootScene → 여기 → ModeSelectScene(홈). 화면 어디를 눌러도 홈으로 간다.
@@ -725,7 +726,9 @@ export default class TitleScene extends BaseScene {
     this.startGlitch(this.time.now, TAP_GLITCH_MS);
     this.time.delayedCall(TAP_GLITCH_MS, () => {
       this.sound.stopAll();
-      this.scene.start('ModeSelectScene');
+      // 1화를 안 끝냈으면 홈 대신 1화로(하던 사람도 — 대표 11-21): 처음이면 오프닝 1~7컷 → 튜토리얼, 하다 껐으면 마지막 체크포인트부터. 1화를 끝냈으면 홈
+      if (!shouldStartEp1()) { this.scene.start('ModeSelectScene'); return; }
+      startEp1(this);
     });
   }
 

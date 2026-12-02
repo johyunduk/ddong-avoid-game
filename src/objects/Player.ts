@@ -162,12 +162,17 @@ export default class Player extends Phaser.Physics.Arcade.Sprite {
     window.removeEventListener('resize',      this.onResize);
   }
 
-  update() {
+  /** @param holdInput true 면 입력을 읽지 않고 제자리(정면 idle) — 튜토리얼 대사를 눌러 넘기는 동안(누른 손가락으로 움직이지 않게) */
+  update(holdInput = false) {
     let isMoving = false;
     let nextDir: string = this.currentDir;
 
+    if (holdInput) { this.touchLeft = false; this.touchRight = false; }
+
     // 좌우 이동 (Phaser 키보드 OR window 레벨 키보드 둘 다 체크)
-    if (this.cursors.left.isDown || this.leftKeyDown) {
+    if (holdInput) {
+      this.setVelocityX(0);
+    } else if (this.cursors.left.isDown || this.leftKeyDown) {
       this.setVelocityX(-this.speed);
       nextDir = 'left';
       isMoving = true;

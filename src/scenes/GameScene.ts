@@ -35,9 +35,10 @@ import { ensureCharAnims } from '../utils/charAnim';
 import { loadCharacterAssets, releaseHeavyCharacterAssets } from '../utils/characterAssets';
 import BaseScene from './BaseScene';
 import { ACTIVE_BTN } from '../config/activeButton';
-import { addBackground } from '../utils/background';
+import { addBackground, coverBackground } from '../utils/background';
 import { GameOverView, prefetchGameOverArt, releaseGameOverArt, type RankValue } from './gameOver/GameOverView';
 import { HudView, HUD_BOTTOM } from './hud/HudView';
+import { Tutorial, preloadTutorial, releaseTutorialAssets } from '../tutorial/Tutorial';
 import { bakeButton, bakeRadialGlow, bakeRoundedImage } from '../utils/buttonSkin';
 
 /** 시간 식으로 움직이는 입자 — 쏠 때(emitCallback) 정한 시작 · 변위 · 각도와, TweenTimedPath 가 쌓는 경과(ms) */
@@ -207,11 +208,18 @@ export default class GameScene extends BaseScene {
   // [디버그] 수동 충돌 영역 시각화
   private manualHitboxDebug?: Phaser.GameObjects.Graphics;
 
+  /** 1화 튜토리얼 — 켜져 있는 동안은 점수 · 똥 시계 · 게임오버를 튜토리얼이 맡는다 */
+  private tutorialMode = false;
+  private tutorial: Tutorial | null = null;
+  private bgImage: Phaser.GameObjects.Image | null = null;
+
   constructor(key: string = 'GameScene') {
     super(key);
   }
 
-  init(data: { gameMode?: GameMode; difficulty?: Difficulty; purePhysical?: boolean }) {
+  init(data: { gameMode?: GameMode; difficulty?: Difficulty; purePhysical?: boolean; tutorial?: boolean }) {
+    this.tutorialMode = data.tutorial === true;
+    this.tutorial = null;
     // 게임 재시작 시 점수 관련 변수 초기화
     this.score = 0;
     this.gameOver = false;
@@ -268,6 +276,7 @@ export default class GameScene extends BaseScene {
     // 캐릭터 선택 화면에서 저장한 캐릭터 & 배경화면 사용
     this.selectedCharId = getSafeSelectedCharacter();
     this.selectedWpId = getSafeSelectedWallpaper();
+    if (this.tutorialMode) { this.selectedCharId = 'chibi'; this.selectedWpId = null; }   // 처음 켠 사람과 같게
     this.charAnimEnabled = false; // 씬 재시작 시 이전 상태가 남지 않게 초기화
     const charDef        = getCharacterDef(this.selectedCharId);
     const dupCount       = getDuplicateCount(this.selectedCharId);
@@ -286,7 +295,7 @@ export default class GameScene extends BaseScene {
     }
     if (data.difficulty) {
       this.difficulty = data.difficulty;
-      localStorage.setItem('lastPlayedDifficulty', this.scoreDifficulty);
+      try { localStorage.setItem('lastPlayedDifficulty', this.scoreDifficulty); } catch { /* 쓰기가 막힌 브라우저 — 판은 그대로 연다(리뷰 1회차) */ }
     }
 
     // 난이도 설정 찾기
@@ -305,6 +314,7 @@ export default class GameScene extends BaseScene {
     // 판 캐릭터 에셋 (스프라이트 · 시트 · 능력 그림 · 얼굴 칩) — 이전 판과 다른 캐릭터면 이전 몫을 먼저 내린다 (utils/characterAssets).
     // 난이도 화면이 미리 받아 둔 것은 건너뛴다
     loadCharacterAssets(this, this.selectedCharId);
+    if (this.tutorialMode) preloadTutorial(this);
 
     // 선택된 배경화면 조건부 로딩 (DifficultySelectScene에서 미리 로드 안 된 경우 fallback)
     const wpDef = this.selectedWpId ? getWallpaperDef(this.selectedWpId) : null;
@@ -343,7 +353,9 @@ export default class GameScene extends BaseScene {
       if (gk && !this.textures.exists(gk)) this.load.image(gk, `assets/character_ranks/${g.toLowerCase()}.png`);
     }
 
-    if (this.difficulty === Difficulty.EXTREME && isChristmasSeason()) {
+    // 크리스마스 똥 — 시즌이면 난이도와 상관없이 받는다. Poop 은 시즌이면 모든 난이도에서 이 그림을 섞는데,
+    // 예전엔 EXTREME 만 여기서 받고 나머지는 난이도 고르기 화면이 받아 줬다 → 그 화면을 거치지 않는 1화 튜토리얼에선 그림이 없어 작은 검은 네모(빈 텍스처)로 떨어졌다(대표 12-01)
+    if (isChristmasSeason()) {
       if (!this.textures.exists('xmas_poop_ribbon')) this.load.image('xmas_poop_ribbon', 'assets/poops/xmas_present_poop.webp');
       if (!this.textures.exists('xmas_poop_nose')) this.load.image('xmas_poop_nose', 'assets/poops/xmas_nose_poop.webp');
       if (!this.textures.exists('xmas_poop_santa')) this.load.image('xmas_poop_santa', 'assets/poops/xmas_santa_poop.webp');
@@ -405,7 +417,9 @@ export default class GameScene extends BaseScene {
     const cx = W / 2;
 
     this.backgroundKey = backgroundKey;
-    addBackground(this, backgroundKey, W, H);
+    // 튜토리얼은 오프닝과 같은 자리(같은 하늘 · 아래만 풀밭) — 루트 등장 장면 뒤에 원래 배경(부두)으로 바꾼다
+    const tutGround = this.tutorialMode && this.textures.exists('tut_ground');
+    this.bgImage = addBackground(this, tutGround ? 'tut_ground' : backgroundKey, W, H);
 
     // BGM 키 결정 (preload에서 이미 로드됨)
     let bgMusicKey = 'bgMusic';
@@ -547,16 +561,8 @@ export default class GameScene extends BaseScene {
         ? { name: getCharacterDef(this.selectedCharId).name, best: this.charHighScoreAtStart } : undefined,
     });
 
-    // 조작 안내 (3초 후 자동으로 페이드아웃)
-    const hintText = this.add.text(cx, HUD_BOTTOM + 24, '← → 키로 이동', {
-      fontSize: '15px',
-      color: '#ffffff',
-      stroke: '#000000',
-      strokeThickness: 3
-    }).setOrigin(0.5).setAlpha(0.85).setDepth(10);
-    this.time.delayedCall(2500, () => {
-      this.tweens.add({ targets: hintText, alpha: 0, duration: 700, ease: 'Linear' });
-    });
+    // 조작 안내 — 튜토리얼 판은 튜토리얼이 끝난 뒤에(finishTutorial)
+    if (!this.tutorialMode) this.showMoveHint();
 
     // 💩 생성 타이머 (난이도별 초기 주기 사용)
     this.spawnTimer = this.time.addEvent({
@@ -599,7 +605,7 @@ export default class GameScene extends BaseScene {
     }
 
     // 서버 세션 비동기 시작 — 게임과 병렬 실행, 점수 제출 시 await
-    this.sessionPromise = startGameSession(this.scoreDifficulty);
+    if (!this.tutorialMode) this.sessionPromise = startGameSession(this.scoreDifficulty);
     // 내 순위 (게임오버 순위 변화용) — 게임과 병렬, 실패해도 무시
     this.rankBefore = this.fetchMyRanks();
 
@@ -610,6 +616,7 @@ export default class GameScene extends BaseScene {
     // (DisplayList 가 START 때 먼저 건 shutdown 이 먼저 돈다) — 텍스처를 지워도 그리던 오브젝트가 없다.
     // 캐릭터의 큰 시트(테드 수묵 · 하이디 닌자 묶음 등)도 메뉴 · 뽑기 · 수집까지 들고 가지 않는다 — 다시 하기에서만 둔다
     this.events.once('shutdown', () => {
+      if (this.tutorialMode) releaseTutorialAssets(this);   // 다시 하기도 보통 판으로 연다 — 튜토리얼 몫은 남길 까닭이 없다
       if (this.restarting) return;
       releaseGameOverArt(this);
       releaseHeavyCharacterAssets(this);
@@ -636,6 +643,13 @@ export default class GameScene extends BaseScene {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     });
 
+    if (this.tutorialMode) {
+      this.spawnTimer.paused = true;
+      this.tutorial = new Tutorial({ scene: this, player: this.player, poops: this.poops, difficulty: this.difficulty, onFinish: () => this.finishTutorial(), api: this.abilityAPI,
+        background: this.bgImage,
+        toGameBackground: () => { if (this.bgImage) coverBackground(this.bgImage.setTexture(this.backgroundKey), this.scale.width, this.scale.height); } });
+    }
+
     // 히트박스 디버그 표시, hit box visibility
     // this.physics.world.createDebugGraphic();
     // this.physics.world.drawDebug = true;
@@ -643,10 +657,17 @@ export default class GameScene extends BaseScene {
 
   update() {
     if (!this.gameOver) {
-      this.player.update();
+      if (this.tutorial?.lockPlayer) this.player.setVelocityX(0);   // 튜토리얼 연출(루트 등장) 동안은 조작을 막는다
+      else this.player.update(this.tutorial?.holdInput ?? false);   // 튜토리얼 대사를 눌러 넘기는 동안은 제자리
 
       // 탭 숨김 중엔 모든 게임 로직 차단 (rAF throttle로 인한 오탐 및 타이밍 레이스 방지)
       if (document.hidden) return;
+
+      if (this.tutorial?.active) {   // 튜토리얼 — 점수는 세지 않고, 맞음은 hitPoop 이 튜토리얼로 넘긴다
+        this.tutorial.update();
+        if (!this.tutorial.paused) this.checkManualPoopCollision();   // 건너뛰기 확인 창 동안은 판이 멈춰 있다
+        return;
+      }
 
       // [안티치트 레이어 3] Phaser 내부 함수 변조 감지
       // 모듈 로드 시 캡처한 원본과 다르면 콘솔 치트가 prototype을 덮어쓴 것
@@ -715,6 +736,34 @@ export default class GameScene extends BaseScene {
         this.resetCheatCheckpoints();
       }
     }
+  }
+
+  /** 조작 안내 (3초 후 자동으로 페이드아웃) — 폰(터치)은 화면 반쪽 누르기로 안내한다 */
+  private showMoveHint(): void {
+    const touch = this.sys.game.device.input.touch;
+    const hintText = this.add.text(this.scale.width / 2, HUD_BOTTOM + 24, touch ? '화면 왼쪽 · 오른쪽을 눌러 이동' : '← → 키로 이동', {
+      fontSize: '15px',
+      color: '#ffffff',
+      stroke: '#000000',
+      strokeThickness: 3
+    }).setOrigin(0.5).setAlpha(0.85).setDepth(10);
+    this.time.delayedCall(2500, () => {
+      this.tweens.add({ targets: hintText, alpha: 0, duration: 700, ease: 'Linear' });
+    });
+  }
+
+  /** 튜토리얼이 끝나면 여기서부터 진짜 판 — 점수 · 시간 · 치트 기준점을 지금으로 맞추고 똥 시계를 돌린다 */
+  private finishTutorial(): void {
+    this.tutorial = null;
+    releaseTutorialAssets(this);   // 튜토리얼 오브젝트는 이미 지웠다(Tutorial.cleanup) — 같은 씬의 진짜 판까지 들고 가지 않는다
+    this.score = 0;
+    this.gameStartTime = realNow();
+    this.phaserStartTime = this.time.now;
+    this.lastScoreTime = realNow();
+    this.resetCheatCheckpoints();
+    this.spawnTimer.paused = false;
+    this.sessionPromise = startGameSession(this.scoreDifficulty);
+    this.showMoveHint();
   }
 
   /** Ability 시스템에 게임 상태를 노출하는 API 객체 생성 */
@@ -922,6 +971,12 @@ export default class GameScene extends BaseScene {
     counterIncrement: () => void,
   ) {
     if (this.gameOver) return;
+    if (this.tutorial?.active) {   // 튜토리얼 — 점수 · 수집 수에 안 넣고 글자만 띄우고 튜토리얼에 알린다
+      (poop as PoolablePoopBase).recycle(true);
+      this.hud.popSpecial(GameScene.SPECIAL_ICON[type] ?? '', `+${baseScore}`, color);
+      this.tutorial.onCollect(type);
+      return;
+    }
     // 능력이 직접 내보낸 특수 똥인가 — 회수가 표시(abilityTag)를 지우기 전에 묻는다
     const selfBonus = this.ability.isSelfBonusPoop(poop);
     // 획득은 파괴가 아니다 — 타격 이펙트도, 별도 획득 연출도 넣지 않는다
@@ -1872,6 +1927,7 @@ export default class GameScene extends BaseScene {
     poop: Phaser.Types.Physics.Arcade.GameObjectWithBody | Phaser.Tilemaps.Tile
   ) {
     if (this.gameOver) return;
+    if (this.tutorial?.active) { this.tutorial.onHit(poop); return; }
     if (this.player.getIsInvincible()) return;
     // 노이즈 안개: 통과 — 맞지 않고 똥은 그대로 떨어진다 (수동 AABB 경로도 여기를 지난다)
     if (this.ability.passesThrough(poop as unknown as Phaser.GameObjects.GameObject, this.abilityAPI)) return;
