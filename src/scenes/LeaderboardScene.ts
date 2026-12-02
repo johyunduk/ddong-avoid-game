@@ -15,41 +15,39 @@ import {
 import { CHARACTERS, getVisibleCharacters, getOwnedCharacters, getGradeImgKey, type CharacterDef } from '../utils/character';
 import BaseScene from './BaseScene';
 import { addBackground } from '../utils/background';
-import { bakeButton, bakeRoundedImage, clipToViewport, gradientText, setTouchInteractive, wireButton } from '../utils/buttonSkin';
-import { DIFFICULTY_TIER, type Tier } from '../utils/difficultyTheme';
+import { bakeRoundedImage, clipToViewport, wireButton } from '../utils/buttonSkin';
+import { MONO, T, addTermPanel, termText } from '../ui/terminal';
 import { addRoundRect } from '../utils/bakeShape';
 
 // ── 배치 (A안 — 시상대 + 목록 + 아래 고정 내 순위) ─────────────────────────
-// 위 고정 영역(뒤로 · 제목 · 시즌 · 탭 · 캐릭터 필터)은 화면 위에 붙는다. 그 아래가 시상대와 목록
+// 위 고정 영역(뒤로 · 제목 · 시즌 · 탭 · 캐릭터 필터)은 화면 위에 붙는다. 그 아래가 시상대와 목록.
+// 흰 터미널 결 + 옥상 배경을 어둡게(대표 12-02 「1 어둡게」 · 시안 w-rank.html?bg=dim). 그리기만 바꿨다 — 불러오기 · 내 순위 · 보상 · 실패 표시는 그대로.
+// 제목과 시즌 줄이 한 줄에 서서 탭 · 필터 · 목록이 그만큼 위로 올라왔다
 const TABS: Difficulty[] = [DifficultyEnum.NORMAL, DifficultyEnum.HARD, DifficultyEnum.EXTREME, DifficultyEnum.PHYSICAL];
 const TAB_LABEL: Record<Difficulty, string> = {
   [DifficultyEnum.NORMAL]: 'NORMAL', [DifficultyEnum.HARD]: 'HARD',
   [DifficultyEnum.EXTREME]: 'EXTREME', [DifficultyEnum.PHYSICAL]: 'PHYSICAL',
 };
-const SEASON_Y = 104;
-const TAB_Y = 146;
-// 탭 아래 — 탭과 칩의 눌리는 영역(각 MIN_TOUCH 44)이 겹치지 않는 자리 (탭 146 + 22 = 168 ≤ 칩 190 - 22)
-const FILTER_Y = 190;
+const SEASON_Y = 69;
+const TAB_Y = 113;
+// 탭 아래 — 탭과 칩의 눌리는 영역(각 MIN_TOUCH 44)이 겹치지 않는 자리 (탭 113 + 22 = 135 ≤ 칩 160 - 22)
+const FILTER_Y = 160;
 /** 시상대 · 목록이 시작하는 y */
-const CONTENT_TOP = 214;
+const CONTENT_TOP = 184;
 /** 아래 내 순위 판 높이 · 판 가운데가 화면 아래에서 얼마나 위인지 */
 const BAR_H = 66;
 const BAR_FROM_BOTTOM = 46;
 const ROW_H = 42;
 /** 시상대 전체 높이 (왕관 ~ 1등 단 아래, 축소 1배 기준) — 화면이 낮으면 줄인다 */
 const PODIUM_H = 270;
-/** 메달 판 색 — 금 · 은 · 동 */
-/** 캐릭터 선택 시트 (A안) 색 */
-const SHEET = { bg: 0x120a24, line: 0x3a2f6a, dim: '#a99fd0', gold: '#ffd34d', goldInt: 0xffd34d };
+/** 캐릭터 선택 시트 색 — 흰 터미널(먹 · 크림), 고른 것 · 보상권은 노랑 */
+const SHEET = { bg: 0x0f0f0f, line: 0x4a4844, dim: '#8d8a82', gold: '#ffc21a', goldInt: 0xffc21a };
+/** 1위 · 보상 노랑 (홈 뽑기 · 재화 색) */
+const GOLD = { css: '#ffc21a', int: 0xffc21a };
 /** 캐릭터 선택 시트를 열 때 캐릭터별 요약(내 순위 · 보상권)을 기다리는 최대 시간 — 넘으면 그 줄 없이 연다 */
 const SUMMARY_WAIT_MS = 1500;
 /** 캐릭터 선택 시트의 칸 순서 — 높은 등급부터 */
 const GRADE_ORDER: CharacterDef['grade'][] = ['UR', 'SR', 'R', '등급외'];
-const MEDAL: Record<number, Tier> = {
-  1: ['#fff3a8', '#ffc21a', '#7a4a00'],
-  2: ['#f4f7fb', '#b8c2cf', '#3a4450'],
-  3: ['#ffd2a8', '#c8763a', '#4a2408'],
-};
 
 export default class LeaderboardScene extends BaseScene {
   private selectedDifficulty: Difficulty = DifficultyEnum.NORMAL;
@@ -76,6 +74,8 @@ export default class LeaderboardScene extends BaseScene {
   private seasonText?: Phaser.GameObjects.Text;
   private seasonBadge?: Phaser.GameObjects.Graphics;
   private seasonBadgeText?: Phaser.GameObjects.Text;
+  /** 시즌 줄 가운데 x · 폭 — 글 · 상태 칸을 화살표 사이에 맞춘다 */
+  private seasonBar = { x: 0, w: 0 };
   private prevSeasonReward: PrevSeasonReward | null = null;
   private viewingYearMonth: string | null = null; // null = 현재 시즌
   private leftArrowBtn?: Phaser.GameObjects.Text;
@@ -150,38 +150,24 @@ export default class LeaderboardScene extends BaseScene {
 
     const { W, H, cx } = this.getScaleInfo();
 
+    // 옥상 배경을 어둡게 깐다 — 수집 화면과 같은 결
     addBackground(this, 'background2', W, H);
-    this.add.rectangle(cx, H / 2, W, H, 0x000000, 0.2);
+    this.add.rectangle(cx, H / 2, W, H, 0x0f0f0f, 0.8);
 
-    // 뒤로 — 왼쪽 위 둥근 버튼 (난이도 화면과 같다)
-    this.createBackButton(32, 32);
+    // 뒤로 — 왼쪽 위 「← 뒤로」 흰 테 칸 (릴리즈 노트 · 수집과 같다)
+    this.createBackButton(50, 27);
 
-    // 제목 — 메뉴 · 난이도 화면과 같은 나무 판 + 금빛 글자
-    const tw = Math.min(220, W - 140);
-    const plaque = this.add.container(cx, 56);
-    const title = bakeButton(this, `rank_title_${tw}`, {
-      w: tw, h: 52, radius: 16, top: '#c98a4a', bottom: '#8a5226', border: '#3a1f0a', borderW: 3,
-      lip: '#5b3416', lipH: 5, gloss: 0,
-    });
-    plaque.add(this.add.image(0, 0, title.key).setOrigin(0.5, title.originY));
-    const titleText = this.add.text(0, 0, '랭킹', {
-      fontSize: '26px', fontStyle: 'bold', stroke: '#3a1f0a', strokeThickness: 8,
-    }).setOrigin(0.5);
-    gradientText(titleText, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-    plaque.add(titleText);
-
-    // 시즌 줄 (‹ 2026년 10월 시즌 D-25 ›)
-    this.createSeasonBar(cx, SEASON_Y, Math.min(270, W - 40));
+    // 제목 — 왼쪽 「랭킹」, 같은 줄 오른쪽에 시즌 줄 (‹ 2026.10 D-25 ›)
+    termText(this, 16, SEASON_Y - 6, '랭킹', { size: 26, bold: true, color: T.hiCss, glow: true }).setOrigin(0, 0.5);
+    const sw = Math.min(210, W - 120);
+    this.createSeasonBar(W - 16 - sw / 2, SEASON_Y, sw);
 
     // 난이도 탭
     this.createDifficultyButtons();
 
     // 랭킹 표시 영역 (초기 로딩)
     this.loadingText = this.add.text(cx, (CONTENT_TOP + H - BAR_FROM_BOTTOM - BAR_H / 2) / 2, '로딩 중...', {
-      fontSize: '20px',
-      color: '#fff',
-      stroke: '#000',
-      strokeThickness: 3
+      fontSize: '18px', color: T.fgCss,
     }).setOrigin(0.5);
 
     // 아래 고정 — 내 순위 + 보상수령
@@ -191,71 +177,72 @@ export default class LeaderboardScene extends BaseScene {
     this.loadLeaderboard();
   }
 
-  /** 시즌 줄 — 어두운 알약 위에 ‹ 시즌 이름 · D-day 뱃지 › */
+  /** 시즌 줄 — 먹색 칸 위에 ‹ 2026.12 · D-day 칸 › (흰 터미널) */
   private createSeasonBar(x: number, y: number, w: number) {
     const g = this.add.graphics();
-    g.fillStyle(0x0a0814, 0.75).fillRoundedRect(x - w / 2, y - 15, w, 30, 15);
-    g.lineStyle(1.5, 0xffd34d).strokeRoundedRect(x - w / 2, y - 15, w, 30, 15);
+    g.fillStyle(0x0f0f0f, 0.85).fillRect(x - w / 2, y - 15, w, 30);
+    g.lineStyle(1, T.fg, T.lineA).strokeRect(x - w / 2 + 0.5, y - 14.5, w - 1, 29);
 
-    const arrowStyle = { fontSize: '24px', color: '#ffd34d', fontStyle: 'bold' };
+    const arrowStyle = { fontSize: '20px', color: T.fgCss, fontStyle: 'bold', fontFamily: MONO };
     // 화살표: 글자 + 투명 히트박스
-    this.leftArrowBtn = this.add.text(x - w / 2 + 18, y - 2, '‹', arrowStyle).setOrigin(0.5);
-    setTouchInteractive(this.add.rectangle(x - w / 2 + 18, y, 44, 36, 0xffffff, 0))
+    this.leftArrowBtn = this.add.text(x - w / 2 + 16, y - 1, '‹', arrowStyle).setOrigin(0.5);
+    // 누름 칸 — 보통 44, 좁은 줄에서는 날짜(약 60px) 밖까지만 (가운데 날짜를 눌러 시즌이 넘어가지 않게 · 리뷰 6회차)
+    const zw = Phaser.Math.Clamp((w - 60) / 2, 28, 44);
+    this.add.rectangle(x - w / 2 + zw / 2, y, zw, 36, 0xffffff, 0).setInteractive({ useHandCursor: true })   // 딱 그 크기(setTouchInteractive 는 44 로 넓힌다)
       .on('pointerdown', () => this.navigateSeason(-1));
-    this.rightArrowBtn = this.add.text(x + w / 2 - 18, y - 2, '›', arrowStyle).setOrigin(0.5);
-    setTouchInteractive(this.add.rectangle(x + w / 2 - 18, y, 44, 36, 0xffffff, 0))
+    this.rightArrowBtn = this.add.text(x + w / 2 - 16, y - 1, '›', arrowStyle).setOrigin(0.5);
+    this.add.rectangle(x + w / 2 - zw / 2, y, zw, 36, 0xffffff, 0).setInteractive({ useHandCursor: true })   // 딱 그 크기(setTouchInteractive 는 44 로 넓힌다)
       .on('pointerdown', () => this.navigateSeason(1));
 
-    this.seasonText = this.add.text(x + 2, y, '', {
-      fontSize: '13px', color: '#ffffff', fontStyle: 'bold',
-    }).setOrigin(1, 0.5);
+    this.seasonBar = { x, w };
+    this.seasonText = this.add.text(x, y, '', {
+      fontSize: '14px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
+    }).setOrigin(0, 0.5);
     this.seasonBadge = this.add.graphics();
-    this.seasonBadgeText = this.add.text(x + 42, y, '', {
-      fontSize: '12px', color: '#ffffff', fontStyle: 'bold',
+    this.seasonBadgeText = this.add.text(x + 36, y, '', {
+      fontSize: '11px', color: T.bgCss, fontStyle: 'bold',
     }).setOrigin(0.5);
   }
 
-  /** 시즌 이름 · 뱃지 갱신. 지금 시즌이면 빨간 D-day, 지난 시즌이면 회색 '종료' */
+  /** 시즌 이름 · 칸 갱신. 지금 시즌이면 크림 칸 D-day, 지난 시즌이면 흐린 테 「종료」 */
   private updateSeasonLabel(yearMonth: string, isCurrentSeason: boolean) {
     if (!this.seasonText || !this.seasonBadge || !this.seasonBadgeText) return;
     const [y, m] = yearMonth.split('-');
-    this.seasonText.setText(`${y}년 ${parseInt(m)}월 시즌`);
-    const bx = this.seasonBadgeText.x, by = this.seasonBadgeText.y;
-    this.seasonBadge.clear()
-      .fillStyle(isCurrentSeason ? 0xe8261a : 0x5a6575)
-      .fillRoundedRect(bx - 32, by - 10, 64, 20, 10);
-    this.seasonBadgeText.setText(isCurrentSeason ? `D-${this.calcDaysUntilMonthEnd()}` : '종료');
+    this.seasonText.setText(`${y}.${m.padStart(2, '0')}`);
+    // 글 · 상태 칸을 두 화살표(양 끝 32px) 사이 가운데에 — 자리가 모자라면(좁은 화면) 상태 칸은 빼서 화살표를 덮지 않게 (리뷰 5회차)
+    const { x, w } = this.seasonBar, by = this.seasonBadgeText.y;
+    const tw = this.seasonText.width, bw = 48, gap = 6;
+    const both = tw + gap + bw <= w - 64;
+    const left = x - (both ? tw + gap + bw : tw) / 2;
+    this.seasonText.setX(left);
+    const bx = left + tw + gap + bw / 2;
+    this.seasonBadge.clear();
+    if (both && isCurrentSeason) this.seasonBadge.fillStyle(T.fg, 1).fillRect(bx - bw / 2, by - 9, bw, 18);
+    else if (both) this.seasonBadge.lineStyle(1, T.fg, 0.45).strokeRect(bx - bw / 2 + 0.5, by - 8.5, bw - 1, 17);
+    this.seasonBadgeText.setText(isCurrentSeason ? `D-${this.calcDaysUntilMonthEnd()}` : '종료')
+      .setColor(isCurrentSeason ? T.bgCss : T.dimCss).setX(bx).setVisible(both);
   }
 
-  /** 난이도 탭 — 난이도 선택 카드와 같은 색. 고른 탭만 색이 차고 솟는다 */
+  /** 난이도 탭 — 고른 탭은 크림 반전 칸, 나머지는 흐린 테 칸 (흰 터미널) */
   private createDifficultyButtons() {
     const { W } = this.getScaleInfo();
-    const gap = 6;
+    const gap = 6, h = 30;
     const tw = Math.floor((W - 32 - gap * 3) / 4);
 
     TABS.forEach((difficulty, i) => {
       const x = 16 + tw / 2 + i * (tw + gap);
-      const [top, mid, ink] = DIFFICULTY_TIER[difficulty];
+      const style = (color: string) => ({ fontSize: '12px', color, fontStyle: 'bold', fontFamily: MONO });
 
-      const on = this.add.container(x, TAB_Y - 2);
-      const onSkin = bakeButton(this, `rank_tab_on_${difficulty}_${tw}`, {
-        w: tw, h: 34, radius: 12, top, bottom: mid, border: ink, borderW: 3, lip: ink, lipH: 4, gloss: 0,
-      });
-      on.add(this.add.image(0, 0, onSkin.key).setOrigin(0.5, onSkin.originY));
-      on.add(this.add.text(0, -1, TAB_LABEL[difficulty], {
-        fontSize: '12px', color: '#ffffff', fontStyle: 'bold', stroke: ink, strokeThickness: 5,
-      }).setOrigin(0.5));
+      // 좁은 화면(탭 폭 < 글 폭)에서는 글을 탭 안에 맞게 줄인다 — 고정폭 글은 넓다
+      const fit = (t: Phaser.GameObjects.Text) => (t.width > tw - 6 ? t.setScale((tw - 6) / t.width) : t);
+      const on = this.add.container(x, TAB_Y);
+      on.add(this.add.rectangle(0, 0, tw, h, T.fg, 1));
+      on.add(fit(this.add.text(0, 0, TAB_LABEL[difficulty], style(T.bgCss)).setOrigin(0.5).setLetterSpacing(1)));
 
       const off = this.add.container(x, TAB_Y);
-      const offSkin = bakeButton(this, `rank_tab_off_${tw}`, {
-        w: tw, h: 30, radius: 12, top: '#fffaf0', bottom: '#e8dcc6', border: '#6a5a48', borderW: 2,
-        lip: '#b5a68e', lipH: 3, gloss: 0,
-      });
-      off.add(this.add.image(0, 0, offSkin.key).setOrigin(0.5, offSkin.originY));
-      off.add(this.add.text(0, -1, TAB_LABEL[difficulty], {
-        fontSize: '11px', color: '#6a5a48', fontStyle: 'bold',
-      }).setOrigin(0.5));
-      wireButton(this, off, tw, 30, () => this.selectDifficulty(difficulty), true);
+      off.add(this.add.rectangle(0, 0, tw, h, 0x0f0f0f, 0.85).setStrokeStyle(1, T.fg, T.lineA));
+      off.add(fit(this.add.text(0, 0, TAB_LABEL[difficulty], style(T.dimCss)).setOrigin(0.5).setLetterSpacing(1)));
+      wireButton(this, off, tw, h, () => this.selectDifficulty(difficulty), true);
 
       this.difficultyTabs.set(difficulty, { on, off });
     });
@@ -290,20 +277,17 @@ export default class LeaderboardScene extends BaseScene {
     const { W, H, cx } = this.getScaleInfo();
     const bw = W - 24;
     const y = H - BAR_FROM_BOTTOM;
-    const bar = bakeButton(this, `rank_bar_${bw}`, {
-      w: bw, h: BAR_H, radius: 18, top: '#3ddbb3', bottom: '#0f7f78', border: '#0a3d3a', borderW: 3,
-      lip: '#0a5a55', lipH: 6, gloss: 0,
-    });
-    this.add.image(cx, y, bar.key).setOrigin(0.5, bar.originY);
+    // 흰 테 먹색 판 (흰 터미널) — 판 텍스처는 terminal.ts 가 씬을 떠날 때 정리한다
+    addTermPanel(this, cx - bw / 2, y - BAR_H / 2, bw, BAR_H, { border: 'strong', fill: 'solid' });
 
     const rw = 108, rh = 40;
     this.rewardBtnRect = { x: cx + bw / 2 - 14 - rw / 2, y, w: rw, h: rh };
     this.rewardBtnG = this.add.graphics();
     this.rewardBtnHit = this.add.zone(this.rewardBtnRect.x, y, rw, rh);
     this.rewardBtnLabel = this.add.text(this.rewardBtnRect.x, y, '보상수령', {
-      fontSize: '15px', color: '#c7ced8', fontStyle: 'bold',
+      fontSize: '15px', color: T.dimCss, fontStyle: 'bold',
     }).setOrigin(0.5);
-    this.paintRewardButton(0x5a6575, 0x3a4450, '보상수령', '#c7ced8');
+    this.paintRewardButton(0x1b1b1a, 0x4a4844, '보상수령', T.dimCss);
   }
 
   private async loadLeaderboard() {
@@ -327,10 +311,7 @@ export default class LeaderboardScene extends BaseScene {
     // 로딩 표시
     if (!this.loadingText) {
       this.loadingText = this.add.text(this.scale.width / 2, this.scale.height / 2, '로딩 중...', {
-        fontSize: '20px',
-        color: '#fff',
-        stroke: '#000',
-        strokeThickness: 3
+        fontSize: '18px', color: T.fgCss,
       }).setOrigin(0.5);
     } else {
       this.loadingText.setVisible(true);
@@ -412,11 +393,7 @@ export default class LeaderboardScene extends BaseScene {
       }
 
       this.errorText = this.add.text(this.scale.width / 2, this.scale.height / 2, '랭킹을 불러올 수 없습니다\n\n나중에 다시 시도해주세요', {
-        fontSize: '16px',
-        color: '#ff6666',
-        stroke: '#000',
-        strokeThickness: 3,
-        align: 'center'
+        fontSize: '16px', color: '#ff6b5e', align: 'center',
       }).setOrigin(0.5);
     }
   }
@@ -470,47 +447,42 @@ export default class LeaderboardScene extends BaseScene {
     if (data.length === 0) {
       this.leaderboardTexts.push(this.add.text(cx, (CONTENT_TOP + bottom) / 2,
         '아직 랭킹이 없습니다\n\n첫 번째 플레이어가 되어보세요!',
-        { fontSize: '18px', color: '#ffffff', stroke: '#000', strokeThickness: 4, align: 'center', fontStyle: 'bold' }
+        { fontSize: '17px', color: T.hiCss, align: 'center', fontStyle: 'bold' }
       ).setOrigin(0.5));
       return;
     }
 
-    // ── 시상대 — 2 · 1 · 3 ───────────────────────────────
+    // ── 시상대 — 2 · 1 · 3 (흰 터미널: 먹색 단 · 네모 카드 틀, 1위만 노랑) ─────
     const slots: [number, number][] = [[1, -1], [0, 0], [2, 1]];   // [순서, 왼쪽(-1)·가운데·오른쪽]
+    const podG = this.add.graphics();
+    this.leaderboardTexts.push(podG);
     for (const [idx, dir] of slots) {
       const place = idx + 1;
       const big = idx === 0;
-      const [mt, mm, mi] = MEDAL[place];
       const cw = Math.round((big ? 108 : 92) * k), ch = Math.round((big ? 142 : 120) * k);
       const ph = Math.round([76, 52, 38][idx] * k);
       // 옆 단 사이 6px — 1등 단 반폭 + 2·3등 단 반폭 + 틈 (카드가 줄면 같이 좁힌다)
       const x = cx + dir * Math.round(100 * k + 20);
       const entry = podium[idx];
+      const sw = cw + 14;
 
-      // 단
-      const step = bakeButton(this, `rank_step_${place}_${cw + 14}x${ph}`, {
-        w: cw + 14, h: ph, radius: 8, top: mt, bottom: mm, border: mi, borderW: 3, lip: mi, lipH: 5, gloss: 0,
-      });
-      this.leaderboardTexts.push(
-        this.add.image(x, base + ph / 2, step.key).setOrigin(0.5, step.originY),
-        this.add.text(x, base + ph / 2 - 2, String(entry?.rank ?? place), {
-          fontSize: big ? '26px' : '22px', color: '#ffffff', fontStyle: 'bold', stroke: mi, strokeThickness: 6,
-        }).setOrigin(0.5),
-      );
+      // 단 — 먹색 칸 · 흐린 테(1위는 크림 테), 가운데 순위 숫자
+      podG.fillStyle(0x0f0f0f, 0.9).fillRect(x - sw / 2, base, sw, ph);
+      podG.lineStyle(1, T.fg, big ? 1 : T.lineA).strokeRect(x - sw / 2 + 0.5, base + 0.5, sw - 1, ph - 1);
+      this.leaderboardTexts.push(this.add.text(x, base + ph / 2, String(entry?.rank ?? place), {
+        fontSize: big ? '26px' : '22px', color: big ? GOLD.css : T.hiCss, fontStyle: 'bold', fontFamily: MONO,
+      }).setOrigin(0.5));
 
-      // 카드 — 메달 색 테 + 일러스트 카드 (1등만 빛난다)
+      // 카드 — 네모 틀(1위는 크림 테 + 노란 빛), 일러스트 카드
       const cy = base - 34 - ch / 2;
-      const frame = bakeButton(this, `rank_cardframe_${place}_${cw}x${ch}`, {
-        w: cw, h: ch, radius: 14, top: mt, bottom: mm, border: mm, borderW: 3, lip: mi, lipH: 4, gloss: 0,
-        glow: big ? 'rgba(255,200,80,0.85)' : undefined,
-      });
-      this.leaderboardTexts.push(this.add.image(x, cy, frame.key).setOrigin(0.5, frame.originY));
+      if (big) podG.fillStyle(GOLD.int, 0.18).fillRect(x - cw / 2 - 4, cy - ch / 2 - 4, cw + 8, ch + 8);
+      podG.fillStyle(0x141414, 1).fillRect(x - cw / 2, cy - ch / 2, cw, ch);
 
       if (entry) {
         const def = this.charOf(entry);
         const src = `rank_cardsrc_${def.id}`;
         if (this.textures.exists(src)) {
-          const key = bakeRoundedImage(this, `rank_card_${def.id}_${cw - 6}x${ch - 6}`, src, cw - 6, ch - 6, 11, 0.2);
+          const key = bakeRoundedImage(this, `rank_card_${def.id}_${cw - 6}x${ch - 6}`, src, cw - 6, ch - 6, 0, 0.2);
           this.leaderboardTexts.push(this.add.image(x, cy, key).setDisplaySize(cw - 6, ch - 6));
         } else if (this.textures.exists(def.imageKey)) {
           // 카드 그림이 없는 캐릭터 — 게임 스프라이트로 대신한다
@@ -520,55 +492,60 @@ export default class LeaderboardScene extends BaseScene {
         }
         this.leaderboardTexts.push(
           this.add.text(x, base - 24, entry.userName, {
-            fontSize: '15px', color: '#ffffff', fontStyle: 'bold', stroke: mi, strokeThickness: 6,
-          }).setOrigin(0.5),
+            fontSize: '15px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
+          }).setOrigin(0.5).setShadow(0, 1, '#000000', 3, false, true),
           this.add.text(x, base - 8, entry.score.toLocaleString(), {
-            fontSize: '12px', color: mt, fontStyle: 'bold', stroke: '#000', strokeThickness: 5,
+            fontSize: '12px', color: big ? GOLD.css : T.fgCss, fontStyle: 'bold', fontFamily: MONO,
           }).setOrigin(0.5),
         );
       } else {
         this.leaderboardTexts.push(this.add.text(x, cy, '—', {
-          fontSize: '24px', color: mi, fontStyle: 'bold',
+          fontSize: '24px', color: T.dimCss, fontStyle: 'bold',
         }).setOrigin(0.5));
       }
+      // 카드 테는 그림 위에 (그림이 테를 덮지 않게 따로 Graphics)
+      const frame = this.add.graphics().lineStyle(big ? 1.5 : 1, T.fg, big ? 1 : 0.5)
+        .strokeRect(x - cw / 2 + 0.5, cy - ch / 2 + 0.5, cw - 1, ch - 1);
+      this.leaderboardTexts.push(frame);
 
       if (big) {
-        this.leaderboardTexts.push(this.add.text(x, cy - ch / 2 - 6, '👑', { fontSize: `${Math.round(28 * k)}px` }).setOrigin(0.5));
+        this.leaderboardTexts.push(this.add.text(x, cy - ch / 2 - 14, '♛', {
+          fontSize: `${Math.round(22 * k)}px`, color: GOLD.css, fontStyle: 'bold',
+        }).setOrigin(0.5));
       }
     }
 
-    // ── 4위부터 ──────────────────────────────────────────
+    // ── 4위부터 — 먹색 줄 · 흐린 테, 네모 얼굴 ─────────────────
     const rowsG = this.add.graphics();
     this.leaderboardTexts.push(rowsG);
     let y = rowsTop + ROW_H / 2;
     for (const entry of rest) {
-      rowsG.fillStyle(0xfffaf0, 0.93).fillRoundedRect(16, y - ROW_H / 2 + 3, W - 32, ROW_H - 6, 12);
-      rowsG.lineStyle(1.5, 0xc9b89a).strokeRoundedRect(16, y - ROW_H / 2 + 3, W - 32, ROW_H - 6, 12);
+      rowsG.fillStyle(0x0f0f0f, 0.85).fillRect(16, y - ROW_H / 2 + 3, W - 32, ROW_H - 6);
+      rowsG.lineStyle(1, T.fg, 0.2).strokeRect(16.5, y - ROW_H / 2 + 3.5, W - 33, ROW_H - 7);
 
       const def = this.charOf(entry);
       const src = `rank_facesrc_${def.id}`;
       if (this.textures.exists(src)) {
-        const key = bakeRoundedImage(this, `rank_face_${def.id}_30`, src, 30, 30, 15);
+        const key = bakeRoundedImage(this, `rank_face_${def.id}_30`, src, 30, 30, 0);
         this.leaderboardTexts.push(this.add.image(74, y, key).setDisplaySize(30, 30));
       } else if (this.textures.exists(def.imageKey)) {
         const img = this.add.image(74, y, def.imageKey);
         img.setScale(Math.min(28 / img.width, 28 / img.height));
         this.leaderboardTexts.push(img);
       }
-      rowsG.lineStyle(1.5, 0xc9b89a).strokeCircle(74, y, 15);
+      rowsG.lineStyle(1, T.fg, T.lineA).strokeRect(59.5, y - 14.5, 29, 29);
 
-      const ink = { fontStyle: 'bold', color: '#3a2a1a' };
       this.leaderboardTexts.push(
-        this.add.text(40, y, String(entry.rank), { ...ink, fontSize: '16px', color: '#7a6a58' }).setOrigin(0.5),
-        this.add.text(98, y, entry.userName, { ...ink, fontSize: '15px' }).setOrigin(0, 0.5),
-        this.add.text(W - 30, y, entry.score.toLocaleString(), { ...ink, fontSize: '15px' }).setOrigin(1, 0.5),
+        this.add.text(40, y, String(entry.rank), { fontSize: '15px', color: T.dimCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(0.5),
+        this.add.text(98, y, entry.userName, { fontSize: '15px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(0, 0.5),
+        this.add.text(W - 30, y, entry.score.toLocaleString(), { fontSize: '15px', color: T.fgCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(1, 0.5),
       );
       y += ROW_H;
     }
     // 화면에 못 실은 줄이 남았으면 이어진다는 표시
     if (data.length > 3 + rest.length) {
       this.leaderboardTexts.push(this.add.text(cx, y - ROW_H / 2 + 8, '· · ·', {
-        fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000', strokeThickness: 4,
+        fontSize: '14px', color: T.dimCss, fontStyle: 'bold',
       }).setOrigin(0.5));
     }
   }
@@ -578,32 +555,31 @@ export default class LeaderboardScene extends BaseScene {
     const { W, H } = this.getScaleInfo();
     const L = 12 + 16;
     const y = H - BAR_FROM_BOTTOM;
-    const stroke = { stroke: '#0a3d3a', fontStyle: 'bold' };
 
     if (!this.myRank) {
       this.leaderboardTexts.push(
         this.add.text(L, y - 9, this.viewingYearMonth === null ? '이번 시즌 기록 없음' : '이 시즌 기록 없음', {
-          ...stroke, fontSize: '15px', color: '#ffffff', strokeThickness: 4,
+          fontSize: '15px', color: T.hiCss, fontStyle: 'bold',
         }).setOrigin(0, 0.5),
         this.add.text(L, y + 13, '한 판 하면 여기에 내 순위가 떠요', {
-          fontSize: '11px', color: '#d6fff4', fontStyle: 'bold',
+          fontSize: '11px', color: T.dimCss, fontStyle: 'bold',
         }).setOrigin(0, 0.5),
       );
       return;
     }
 
-    const label = this.add.text(L, y - 19, '내 순위', { fontSize: '10px', color: '#d6fff4', fontStyle: 'bold' }).setOrigin(0, 0.5);
+    const label = this.add.text(L, y - 19, '내 순위', { fontSize: '10px', color: T.dimCss, fontStyle: 'bold' }).setOrigin(0, 0.5);
     const rank = this.add.text(L, y + 5, `${this.myRank.rank}위`, {
-      ...stroke, fontSize: '24px', color: '#ffffff', strokeThickness: 6,
+      fontSize: '24px', color: T.hiCss, fontStyle: 'bold',
     }).setOrigin(0, 0.5);
     const rx = Math.min(L + rank.width + 14, W / 2);
     this.leaderboardTexts.push(
       label, rank,
       this.add.text(rx, y - 9, getUserInitials() ?? '나', {
-        ...stroke, fontSize: '16px', color: '#ffffff', strokeThickness: 5,
+        fontSize: '15px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
       }).setOrigin(0, 0.5),
       this.add.text(rx, y + 13, `${this.myRank.score.toLocaleString()}점`, {
-        ...stroke, fontSize: '14px', color: '#fff7c2', strokeThickness: 5,
+        fontSize: '13px', color: T.fgCss, fontFamily: MONO,
       }).setOrigin(0, 0.5),
     );
   }
@@ -623,13 +599,13 @@ export default class LeaderboardScene extends BaseScene {
     const w = 170, h = 26;
     const chip = this.add.container(cx, FILTER_Y);
     const g = this.add.graphics();
-    g.fillStyle(0xffffff, 0.92).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    g.lineStyle(1.5, 0x2a3340).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    g.fillStyle(0x0f0f0f, 0.85).fillRect(-w / 2, -h / 2, w, h);
+    g.lineStyle(1, T.fg, 1).strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
     chip.add(g);
     chip.add(this.add.text(-6, 0, `캐릭터: ${selectedName}`, {
-      fontSize: '12px', color: '#2a3340', fontStyle: 'bold',
+      fontSize: '12px', color: T.fgCss, fontStyle: 'bold',
     }).setOrigin(0.5));
-    chip.add(this.add.text(w / 2 - 16, 0, '▼', { fontSize: '9px', color: '#2a3340' }).setOrigin(0.5));
+    chip.add(this.add.text(w / 2 - 16, 0, '▼', { fontSize: '9px', color: T.dimCss }).setOrigin(0.5));
     wireButton(this, chip, w, h, () => this.showCharSelectOverlay(), true);
 
     this.charFilterObjects.push(chip);
@@ -714,24 +690,19 @@ export default class LeaderboardScene extends BaseScene {
       .setOrigin(0, 0.5).setDepth(DEPTH + 2));
 
     const close = keep(this.add.container(W - 16 - 29, 30).setDepth(DEPTH + 2));
-    const closeSkin = bakeButton(this, 'rank_sheet_close', {
-      w: 58, h: 32, radius: 11, top: '#5a5478', bottom: '#38334f', border: '#17131f', borderW: 2, lip: '#17131f', lipH: 3, gloss: 0,
-    });
-    close.add(this.add.image(0, 0, closeSkin.key).setOrigin(0.5, closeSkin.originY));
-    close.add(this.add.text(0, -1, '닫기', { fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5));
+    close.add(this.add.rectangle(0, 0, 58, 30, 0x0f0f0f, 1).setStrokeStyle(1, T.fg, 1));
+    close.add(this.add.text(0, 0, '닫기', { fontSize: '14px', fontStyle: 'bold', color: T.hiCss }).setOrigin(0.5));
     wireButton(this, close, 58, 32, () => { if (!fresh()) this.hideCharSelectOverlay(); }, true);
 
     // "전체 랭킹" 줄 — 지금 보고 있으면 파란 판
     const allSel = this.selectedCharFilter === null;
     const rw = W - 24, ry = 90;
     const all = keep(this.add.container(cx, ry).setDepth(DEPTH + 2));
-    const allSkin = bakeButton(this, `rank_sheet_all_${allSel ? 'on' : 'off'}_${rw}`, allSel
-      ? { w: rw, h: 42, radius: 13, top: '#4f6ad6', bottom: '#2d3f9c', border: '#b3c8ff', borderW: 2, lip: '#1c2766', lipH: 4, gloss: 0 }
-      : { w: rw, h: 42, radius: 13, top: '#2c2650', bottom: '#211c3d', border: '#4a4280', borderW: 2, lip: '#141029', lipH: 4, gloss: 0 });
-    all.add(this.add.image(0, 0, allSkin.key).setOrigin(0.5, allSkin.originY));
-    all.add(this.add.text(-rw / 2 + 16, -1, '전체 랭킹', { fontSize: '15px', fontStyle: 'bold', color: allSel ? '#ffffff' : '#c8c0e8' })
+    // 보고 있으면 크림 테 · 노란 「보는 중」, 아니면 흐린 테
+    all.add(this.add.rectangle(0, 0, rw, 42, 0x141414, 1).setStrokeStyle(1, T.fg, allSel ? 1 : T.lineA));
+    all.add(this.add.text(-rw / 2 + 16, 0, '전체 랭킹', { fontSize: '15px', fontStyle: 'bold', color: allSel ? T.hiCss : T.fgCss })
       .setOrigin(0, 0.5));
-    if (allSel) all.add(this.add.text(rw / 2 - 16, -1, '보는 중', { fontSize: '12px', fontStyle: 'bold', color: SHEET.gold }).setOrigin(1, 0.5));
+    if (allSel) all.add(this.add.text(rw / 2 - 16, 0, '보는 중', { fontSize: '12px', fontStyle: 'bold', color: SHEET.gold }).setOrigin(1, 0.5));
     wireButton(this, all, rw, 42, () => {
       if (fresh()) return;
       this.hideCharSelectOverlay();
@@ -793,34 +764,34 @@ export default class LeaderboardScene extends BaseScene {
         const isSel = this.selectedCharFilter === char.id;
 
         // 바탕 · 테 · 알약은 구운 그림 (utils/bakeShape) — 카드 26장의 Graphics 를 매 프레임 다시 그리지 않게
-        box.add(addRoundRect(this, 'rank_sheet', x, top, cw, ch, 10, { fill: 0x0a0a18 }));
+        box.add(addRoundRect(this, 'rank_sheet', x, top, cw, ch, 0, { fill: 0x141414 }));
 
         // 카드 썸네일 (3:4 → 칸 비율에 맞게 위쪽을 살려 둥글게 굽는다). 없으면 게임 스프라이트
         const src = `rank_cardsrc_${char.id}`;
         let art: Phaser.GameObjects.Image;
         if (this.textures.exists(src)) {
-          const key = bakeRoundedImage(this, `rank_card_${char.id}_${cw}x${ch}`, src, cw, ch, 10, 0.2);
+          const key = bakeRoundedImage(this, `rank_card_${char.id}_${cw}x${ch}`, src, cw, ch, 0, 0.2);
           art = this.add.image(x, top, key).setOrigin(0).setDisplaySize(cw, ch);
         } else {
           art = this.add.image(x + cw / 2, top + ch / 2, char.imageKey);
           art.setScale(Math.min((cw - 16) / art.width, (ch - 16) / art.height));
         }
-        if (!own) art.setTint(0x6a6680).setAlpha(0.5);
+        if (!own) art.setTint(0x6a6a6a).setAlpha(0.5);
         box.add(art);
 
-        box.add(addRoundRect(this, 'rank_sheet', x, top, cw, ch, 10, { line: isSel ? SHEET.goldInt : SHEET.line, lineWidth: isSel ? 3 : 1.5 }));
+        box.add(addRoundRect(this, 'rank_sheet', x, top, cw, ch, 0, { line: isSel ? SHEET.goldInt : SHEET.line, lineWidth: isSel ? 2 : 1 }));
 
         const gk = getGradeImgKey(char.grade);
         if (gk && this.textures.exists(gk)) box.add(this.add.image(x + 13, top + 13, gk).setDisplaySize(22, 22));
 
         if (!own) {
-          const t = this.add.text(x + cw / 2, top + ch - 14, '미보유', { fontSize: '11px', fontStyle: 'bold', color: '#e0dcef' }).setOrigin(0.5);
-          const pill = addRoundRect(this, 'rank_sheet', x + cw / 2 - t.width / 2 - 7, top + ch - 23, t.width + 14, 18, 9, { fill: 0x000000, fillAlpha: 0.6 });
+          const t = this.add.text(x + cw / 2, top + ch - 14, '미보유', { fontSize: '11px', fontStyle: 'bold', color: T.fgCss }).setOrigin(0.5);
+          const pill = addRoundRect(this, 'rank_sheet', x + cw / 2 - t.width / 2 - 7, top + ch - 23, t.width + 14, 18, 0, { fill: 0x000000, fillAlpha: 0.7 });
           box.add([pill, t]);
         }
 
         const name = this.add.text(x + cw / 2, top + ch + 13, char.name, {
-          fontSize: '13px', fontStyle: 'bold', color: isSel ? SHEET.gold : own ? '#ffffff' : '#8a84a0',
+          fontSize: '13px', fontStyle: 'bold', color: isSel ? SHEET.gold : own ? T.hiCss : SHEET.dim,
         }).setOrigin(0.5);
         if (name.width > cw) name.setScale(cw / name.width);
         box.add(name);
@@ -831,11 +802,11 @@ export default class LeaderboardScene extends BaseScene {
           if (s?.myRank != null) {
             const reward = isCurrent && s.rewardEligible;
             const t = this.add.text(x + cw / 2, ly, reward ? `${s.myRank}위 · 보상권` : `${s.myRank}위`, {
-              fontSize: '12px', fontStyle: 'bold', color: reward ? '#3a2400' : '#ffffff',
+              fontSize: '12px', fontStyle: 'bold', color: reward ? '#141210' : T.hiCss,
             }).setOrigin(0.5);
             if (t.width + 14 > cw) t.setScale((cw - 14) / t.width);
             const pw = Math.round(t.displayWidth + 14);   // 구운 그림 키가 폭마다라 정수로
-            const pill = addRoundRect(this, 'rank_sheet', x + (cw - pw) / 2, ly - 9, pw, 18, 9, { fill: reward ? SHEET.goldInt : 0x2e2558 });
+            const pill = addRoundRect(this, 'rank_sheet', x + (cw - pw) / 2, ly - 9, pw, 18, 0, { fill: reward ? SHEET.goldInt : 0x2a2926 });
             box.add([pill, t]);
           } else if (own) {
             box.add(this.add.text(x + cw / 2, ly, '기록 없음', { fontSize: '12px', color: SHEET.dim }).setOrigin(0.5));
@@ -962,11 +933,11 @@ export default class LeaderboardScene extends BaseScene {
 
     if (this.leftArrowBtn) {
       const canGoBack = viewingYM > '2026-01';
-      this.leftArrowBtn.setColor(canGoBack ? '#ffd34d' : '#5a5a66');
+      this.leftArrowBtn.setColor(canGoBack ? T.fgCss : 'rgba(232,228,214,0.22)');
     }
     if (this.rightArrowBtn) {
       const canGoForward = viewingYM < currentYM;
-      this.rightArrowBtn.setColor(canGoForward ? '#ffd34d' : '#5a5a66');
+      this.rightArrowBtn.setColor(canGoForward ? T.fgCss : 'rgba(232,228,214,0.22)');
     }
   }
 
@@ -978,14 +949,13 @@ export default class LeaderboardScene extends BaseScene {
     return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
   }
 
-  /** 보상수령 버튼을 다시 칠한다. onClick 이 있을 때만 눌린다 */
+  /** 보상수령 버튼을 다시 칠한다(네모 칸 · 1px 테). onClick 이 있을 때만 눌린다 */
   private paintRewardButton(fill: number, stroke: number, label: string, color: string, onClick?: () => void) {
     if (!this.rewardBtnG || !this.rewardBtnHit || !this.rewardBtnLabel) return;
     const { x, y, w, h } = this.rewardBtnRect;
     this.rewardBtnG.clear()
-      .fillStyle(0x000000, 0.25).fillRoundedRect(x - w / 2, y - h / 2 + 3, w, h, 12)
-      .fillStyle(fill).fillRoundedRect(x - w / 2, y - h / 2, w, h, 12)
-      .lineStyle(2.5, stroke).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
+      .fillStyle(fill).fillRect(x - w / 2, y - h / 2, w, h)
+      .lineStyle(1, stroke).strokeRect(x - w / 2 + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
     this.rewardBtnLabel.setText(label).setColor(color);
     this.rewardBtnHit.removeAllListeners();
     this.rewardBtnHit.disableInteractive();
@@ -997,13 +967,14 @@ export default class LeaderboardScene extends BaseScene {
 
   /** 보상수령 버튼 상태 갱신 */
   private updateRewardUI() {
-    const OFF: [number, number, string] = [0x5a6575, 0x3a4450, '#c7ced8'];
-    const DONE: [number, number, string] = [0x2f8a4a, 0x1a4a2a, '#c8ffd0'];
-    const READY: [number, number, string] = [0xffc21a, 0x7a4a00, '#4a2a00'];
+    // 흰 터미널 — 못 받음: 흐린 칸 / 받음: 크림 테 / 받을 수 있음: 노랑 반전 칸(재화 색)
+    const OFF: [number, number, string] = [0x1b1b1a, 0x4a4844, T.dimCss];
+    const DONE: [number, number, string] = [0x0f0f0f, T.fg, T.fgCss];
+    const READY: [number, number, string] = [GOLD.int, GOLD.int, '#141210'];
 
     // 과거 시즌 조회 중이면 보상 버튼 비활성
     if (this.viewingYearMonth !== null) {
-      this.paintRewardButton(0x2a3340, 0x1a2028, '현재 시즌만', '#8892a0');
+      this.paintRewardButton(0x141414, 0x3a3936, '현재 시즌만', 'rgba(232,228,214,0.45)');
       return;
     }
 
@@ -1118,17 +1089,12 @@ export default class LeaderboardScene extends BaseScene {
     }
   }
 
-  /** 뒤로 — 왼쪽 위 둥근 버튼 (난이도 화면과 같은 판) */
+  /** 뒤로 — 왼쪽 위 「← 뒤로」 흰 테 칸 (릴리즈 노트 · 수집과 같다) */
   private createBackButton(x: number, y: number) {
-    const size = 44;
     const box = this.add.container(x, y);
-    const { originY } = bakeButton(this, 'diff_back', {
-      w: size, h: size, radius: size / 2, top: '#ffffff', bottom: '#dfe6ee', border: '#2a3340', borderW: 3,
-      lip: '#9aa6b5', lipH: 4, gloss: 0,
-    });
-    box.add(this.add.image(0, 0, 'diff_back').setOrigin(0.5, originY));
-    box.add(this.add.text(0, -1, '←', { fontSize: '24px', color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
-    wireButton(this, box, size, size, () => {
+    box.add(this.add.rectangle(0, 0, 68, 26, 0x0a0a0a, 0.85).setStrokeStyle(1, T.fg));
+    box.add(this.add.text(0, 0, '← 뒤로', { fontSize: '13px', color: T.fgCss, fontStyle: 'bold' }).setOrigin(0.5));
+    wireButton(this, box, 68, 26, () => {
       this.sound.stopAll();
       this.scene.start('ModeSelectScene');
     });

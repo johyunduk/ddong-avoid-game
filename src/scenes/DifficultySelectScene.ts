@@ -5,12 +5,15 @@ import { getSafeSelectedWallpaper, getWallpaperDef } from '../utils/wallpaper';
 import BaseScene from './BaseScene';
 import { addBackground } from '../utils/background';
 import { getHighScore } from '../utils/localStorage';
-import { bakeButton, gradientText, wireButton, type ButtonSkin } from '../utils/buttonSkin';
-import { DIFFICULTY_TIER, type Tier } from '../utils/difficultyTheme';
+import { wireButton } from '../utils/buttonSkin';
+import { MONO, T, termText } from '../ui/terminal';
 import { discardPendingLoads, loadCharacterAssets } from '../utils/characterAssets';
 import { getSafeSelectedCharacter } from '../utils/character';
 
-/** 카드 한 장 (C안 — 위 반은 그 난이도의 게임 맵, 아래는 똥 개수 · 속도 · 이번 달 최고) */
+/**
+ * 카드 한 장 (C안 — 위는 그 난이도의 게임 맵, 아래는 똥 개수 · 속도 · 이번 달 최고).
+ * 흰 터미널 결 + 배경 어둡게(대표 12-02 「1 어둡게」 · 시안 w-diff.html?bg=dim). 난이도 색은 뜻이 있어 칸 위 가는 띠 · 속도 막대에만 남긴다
+ */
 interface CardSpec {
   /** 텍스처 키·점수 키로 쓰는 난이도 (PHYSICAL 포함) */
   id: Difficulty;
@@ -20,7 +23,8 @@ interface CardSpec {
   baseSpeed: number;
   /** 맵 썸네일로 쓸 게임 배경 키 */
   bgKey: string;
-  tier: Tier;
+  /** 난이도 색 — 칸 위 띠 · 속도 막대 */
+  color: number;
   /** 오른쪽 위 뱃지 똥 — 없으면 '능력 OFF' 표시 (PHYSICAL) */
   badge?: string;
   onClick: () => void;
@@ -40,8 +44,12 @@ const BADGE: Record<string, string> = {
 };
 /** 똥 줄 칸 수 — 가장 많은 난이도(EXTREME 8개) 기준 */
 const POOP_SLOTS = 8;
-/** 썸네일이 카드 높이에서 차지하는 비율 */
-const THUMB_RATIO = 0.52;
+/** 카드 아래 글 자리(이름 · 한 줄 · 똥 · 속도 · 최고) 높이 — 나머지가 맵 그림 */
+const TEXT_H = 128;
+/** 난이도 색 — 홈 · 랭킹 탭 이전부터 쓰던 노랑 · 주황 · 빨강 · 회색 */
+const DIFF_COLOR: Record<string, number> = {
+  [Difficulty.NORMAL]: 0xffc21a, [Difficulty.HARD]: 0xff8a1f, [Difficulty.EXTREME]: 0xff4a3d, [Difficulty.PHYSICAL]: 0x9aa4b2,
+};
 
 export default class DifficultySelectScene extends BaseScene {
   private gameMode: GameMode = GameMode.CLASSIC;
@@ -110,44 +118,41 @@ export default class DifficultySelectScene extends BaseScene {
   create() {
     super.create();
 
-    const { W, H, cx, yOff } = this.getScaleInfo();
-
-    addBackground(this, 'background', W, H);
-    this.add.rectangle(cx, H / 2, W, H, 0x000000, 0.35);
-
-    // 뒤로 — 왼쪽 위 둥근 버튼
-    this.createBackButton(32, 32);
-
-    // 제목 — 메뉴 타이틀과 같은 결의 나무 판 + 금빛 글자
-    const tw = Math.min(300, W - 120);
-    const plaque = this.add.container(cx, 32 + yOff);
-    const { originY } = bakeButton(this, `diff_title_${tw}`, {
-      w: tw, h: 60, radius: 16, top: '#c98a4a', bottom: '#8a5226', border: '#3a1f0a', borderW: 3,
-      lip: '#5b3416', lipH: 5, gloss: 0,
+    // 카드가 남은 높이를 나눠 채우므로 옛 가운데 맞춤(yOff)은 쓰지 않는다
+    const { W, H, cx } = this.getScaleInfo();
+    // 이 화면에서 구운 카드 그림(diffw_*)은 나갈 때 내린다 — 키에 카드 크기가 들어가 남겨 두면 화면 크기마다 쌓인다
+    this.events.once('shutdown', () => {
+      for (const key of this.textures.getTextureKeys()) if (key.startsWith('diffw_')) this.textures.remove(key);
     });
-    plaque.add(this.add.image(0, 0, `diff_title_${tw}`).setOrigin(0.5, originY));
-    const title = this.add.text(0, 0, '난이도 선택', {
-      fontSize: '28px', fontStyle: 'bold', stroke: '#3a1f0a', strokeThickness: 8,
-    }).setOrigin(0.5);
-    gradientText(title, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-    plaque.add(title);
 
-    // 2x2 카드 — NORMAL · HARD / EXTREME · PHYSICAL
-    const SIDE = 16, GAP_X = 14, GAP_Y = 20;
-    const cw = Math.floor((W - SIDE * 2 - GAP_X) / 2);
-    const ch = 226;
-    const top = 98 + yOff;
+    // 배경을 어둡게 깐다 — 수집 · 랭킹과 같은 결
+    addBackground(this, 'background', W, H);
+    this.add.rectangle(cx, H / 2, W, H, 0x0f0f0f, 0.8);
+
+    // 뒤로 — 왼쪽 위 「← 뒤로」 흰 테 칸
+    this.createBackButton(50, 27);
+
+    // 제목 — 왼쪽 「난이도 선택」 · 아래 한 줄
+    termText(this, 16, 63, '난이도 선택', { size: 26, bold: true, color: T.hiCss, glow: true }).setOrigin(0, 0.5);
+    termText(this, 16, 92, '한 칸을 누르면 바로 시작해요', { size: 12, color: T.dimCss }).setOrigin(0, 0.5);
+
+    // 2x2 카드 — NORMAL · HARD / EXTREME · PHYSICAL. 남은 높이를 나눠 쓰되 너무 커지거나 작아지지 않게
+    const SIDE = 16, GAP = 12;
+    const cw = Math.floor((W - SIDE * 2 - GAP) / 2);
+    const top = 112;
+    // 하한 170 — 글 자리(TEXT_H 128) 위에 그림이 조금은 남게. 그보다 낮은 화면은 아래가 잘린다(ponytail: 320×480 아래)
+    const ch = Phaser.Math.Clamp(Math.floor((H - top - 16 - GAP) / 2), 170, 290);
     const specs: CardSpec[] = [
       ...DIFFICULTIES.map((d: DifficultyConfig): CardSpec => ({
         id: d.difficulty, name: d.name, description: d.description, poopCount: d.poopCount, baseSpeed: d.baseSpeed,
-        bgKey: MAP_BG[d.difficulty], tier: DIFFICULTY_TIER[d.difficulty], badge: BADGE[d.difficulty],
+        bgKey: MAP_BG[d.difficulty], color: DIFF_COLOR[d.difficulty], badge: BADGE[d.difficulty],
         onClick: () => this.startGame(d.difficulty),
       })),
       this.physicalSpec(),
     ];
     specs.forEach((spec, i) => {
-      const x = SIDE + cw / 2 + (i % 2) * (cw + GAP_X);
-      const y = top + ch / 2 + Math.floor(i / 2) * (ch + GAP_Y);
+      const x = SIDE + cw / 2 + (i % 2) * (cw + GAP);
+      const y = top + ch / 2 + Math.floor(i / 2) * (ch + GAP);
       this.createCard(spec, x, y, cw, ch);
     });
 
@@ -164,7 +169,7 @@ export default class DifficultySelectScene extends BaseScene {
     return {
       id: Difficulty.PHYSICAL, name: 'PHYSICAL', description: '능력 없음 · 순수 실력',
       poopCount: ext.poopCount, baseSpeed: ext.baseSpeed,
-      bgKey: MAP_BG[Difficulty.PHYSICAL], tier: DIFFICULTY_TIER[Difficulty.PHYSICAL],
+      bgKey: MAP_BG[Difficulty.PHYSICAL], color: DIFF_COLOR[Difficulty.PHYSICAL],
       onClick: () => {
         this.sound.stopAll();
         discardPendingLoads(this);   // 뒤에서 받던 캐릭터 에셋 — 늦게 와서 되살아나지 않게
@@ -173,104 +178,78 @@ export default class DifficultySelectScene extends BaseScene {
     };
   }
 
+  /** 카드 — 먹색 칸 · 흐린 테, 위 난이도 색 띠, 맵 그림(주사선 · 아래로 먹색에 녹음), 이름 · 한 줄 · 똥 · 속도 · 최고 */
   private createCard(spec: CardSpec, x: number, y: number, w: number, h: number) {
-    const [top, mid, ink] = spec.tier;
     const box = this.add.container(x, y);
+    const L = -w / 2, Tp = -h / 2;
+    const ph = h - TEXT_H;   // 맵 그림 높이
 
-    // 판 — EXTREME 만 붉게 빛난다
-    const skin: ButtonSkin = {
-      w, h, radius: 18, top, bottom: mid, border: mid, borderW: 4, lip: ink, lipH: 6, gloss: 0,
-      glow: spec.id === Difficulty.EXTREME ? 'rgba(255,80,40,0.85)' : undefined,
-    };
-    const cardKey = `diff_card_${spec.id}_${w}x${h}`;
-    const { originY } = bakeButton(this, cardKey, skin);
-    box.add(this.add.image(0, 0, cardKey).setOrigin(0.5, originY));
-
-    // 면 — 위는 맵 썸네일, 아래는 크림색 (한 장으로 굽는다)
-    const fw = w - 8, fh = h - 8;
-    const faceKey = this.bakeCardFace(`diff_face_${spec.id}_${fw}x${fh}`, spec.bgKey, fw, fh, spec.id === Difficulty.PHYSICAL);
-    box.add(this.add.image(0, 0, faceKey).setDisplaySize(fw, fh));
+    box.add(this.add.rectangle(0, 0, w, h, 0x141414, 1).setStrokeStyle(1, T.fg, T.lineA));
+    const face = this.bakeCardFace(`diffw_face_${spec.id}_${w - 2}x${ph}`, spec.bgKey, w - 2, ph, spec.id === Difficulty.PHYSICAL);
+    box.add(this.add.image(0, Tp + 1, face).setOrigin(0.5, 0).setDisplaySize(w - 2, ph));
+    box.add(this.add.rectangle(0, Tp, w, 3, spec.color, 1).setOrigin(0.5, 0));
 
     // 오른쪽 위 — 뱃지 똥 / 왼쪽 위 — 능력 OFF (PHYSICAL)
     if (spec.badge) {
-      if (this.textures.exists(spec.badge)) box.add(this.add.image(w / 2 - 30, -h / 2 + 34, spec.badge).setDisplaySize(40, 40));
+      // 그림이 낮은(짧은 화면) 카드에서는 뱃지를 그림 높이에 맞춰 줄인다 — 이름 글을 덮지 않게
+      const bs = Math.min(40, ph - 10);
+      if (this.textures.exists(spec.badge)) box.add(this.add.image(w / 2 - 10 - bs / 2, Tp + 6 + bs / 2, spec.badge).setDisplaySize(bs, bs));
     } else {
-      const g = this.add.graphics();
-      g.fillStyle(0xffffff, 0.92).fillRoundedRect(-w / 2 + 10, -h / 2 + 12, 72, 22, 11);
-      g.lineStyle(1.5, 0x2a3340).strokeRoundedRect(-w / 2 + 10, -h / 2 + 12, 72, 22, 11);
-      box.add(g);
-      box.add(this.add.text(-w / 2 + 46, -h / 2 + 23, '능력 OFF', {
-        fontSize: '11px', color: '#2a3340', fontStyle: 'bold',
-      }).setOrigin(0.5));
+      box.add(this.add.rectangle(L + 10, Tp + 12, 70, 20, 0x0f0f0f, 0.75).setOrigin(0).setStrokeStyle(1, T.fg, 1));
+      box.add(this.add.text(L + 45, Tp + 22, '능력 OFF', { fontSize: '11px', color: T.hiCss, fontStyle: 'bold' }).setOrigin(0.5));
     }
 
-    // 이름 띠 — 맵과 판 사이에 걸친다
-    const ty = -h / 2 + h * THUMB_RATIO;
-    const rw = w - 30;
-    const rib = bakeButton(this, `diff_rib_${spec.id}_${rw}`, {
-      w: rw, h: 34, radius: 12, top, bottom: mid, border: ink, borderW: 3, lip: ink, lipH: 4, gloss: 0,
-    });
-    box.add(this.add.image(0, ty, rib.key).setOrigin(0.5, rib.originY));
-    box.add(this.add.text(0, ty - 1, spec.name, {
-      fontSize: '20px', color: '#ffffff', fontStyle: 'bold', stroke: ink, strokeThickness: 6,
-    }).setOrigin(0.5));
-
-    // 아래 — 설명 · 똥 줄 · 속도 · 이번 달 최고
-    const label = { fontSize: '11px', color: '#4a3a2a', fontStyle: 'bold' };
-    box.add(this.add.text(0, ty + 30, spec.description, label).setOrigin(0.5));
-
-    const lx = -w / 2 + 16;
-    box.add(this.add.text(lx, ty + 54, '똥', label).setOrigin(0, 0.5));
-    if (this.textures.exists('poop')) {
-      // 카드가 좁은 화면에서는 아이콘을 줄인다
-      const px = Math.min(14, Math.floor((w - 32 - 18 - (POOP_SLOTS - 1)) / POOP_SLOTS));
-      for (let i = 0; i < POOP_SLOTS; i++) {
-        box.add(this.add.image(lx + 18 + px / 2 + i * (px + 1), ty + 54, 'poop')
-          .setDisplaySize(px, px).setAlpha(i < spec.poopCount ? 1 : 0.22));
-      }
+    // 아래 — 이름 · 한 줄 · 똥 · 속도 · 최고
+    const lx = L + 12, ty = Tp + ph;
+    box.add(this.add.text(lx, ty + 8, spec.name, { fontSize: '23px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(0, 0.5).setLetterSpacing(1));
+    box.add(this.add.text(lx, ty + 33, spec.description, { fontSize: '12px', color: T.fgCss }).setOrigin(0, 0.5));
+    const label = { fontSize: '11px', color: T.dimCss };
+    const g = this.add.graphics();
+    box.add(g);
+    // 똥 — 칸 수만큼 크림 네모, 나머지는 흐리게
+    box.add(this.add.text(lx, ty + 56, '똥', label).setOrigin(0, 0.5));
+    const cell = Math.min(9, Math.floor((w - 24 - 34 - (POOP_SLOTS - 1) * 3) / POOP_SLOTS));
+    for (let i = 0; i < POOP_SLOTS; i++) {
+      g.fillStyle(T.fg, i < spec.poopCount ? 1 : 0.15).fillRect(lx + 34 + i * (cell + 3), ty + 56 - cell / 2, cell, cell);
     }
-
-    box.add(this.add.text(lx, ty + 77, '속도', label).setOrigin(0, 0.5));
-    box.add(this.speedGauge(lx + 32, ty + 77, this.getSpeedLevel(spec.baseSpeed), mid));
-
+    // 속도 — 4칸 막대(난이도 색), 나머지는 흐리게
+    box.add(this.add.text(lx, ty + 76, '속도', label).setOrigin(0, 0.5));
+    const level = this.getSpeedLevel(spec.baseSpeed), bw = Math.min(18, Math.floor((w - 24 - 34 - 9) / 4));
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle(i < level ? spec.color : T.fg, i < level ? 1 : 0.15).fillRect(lx + 34 + i * (bw + 3), ty + 72, bw, 9);
+    }
+    // 점선 · 이번 달 최고
+    for (let dx = 0; dx < w - 24; dx += 6) g.fillStyle(T.fg, 0.16).fillRect(lx + dx, ty + 94, 3, 1);
+    box.add(this.add.text(lx, ty + 110, '최고', label).setOrigin(0, 0.5));
     const best = getHighScore(spec.id);
-    box.add(this.add.text(w / 2 - 14, ty + 77, `최고 ${best > 0 ? best.toLocaleString() : '—'}`, label).setOrigin(1, 0.5));
+    box.add(this.add.text(w / 2 - 12, ty + 110, best > 0 ? best.toLocaleString() : '—', {
+      fontSize: '13px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
+    }).setOrigin(1, 0.5));
 
     wireButton(this, box, w, h, spec.onClick);
   }
 
   /**
-   * 카드 면을 캔버스 텍스처로 한 번 굽는다 — 위 THUMB_RATIO 는 게임 배경을 스카이라인 쪽으로 잘라 넣고,
-   * 아래는 크림색. 둥근 모서리는 캔버스에서 자르니 마스크가 없다. 2배로 굽고 절반 크기로 띄운다
+   * 맵 그림을 한 번 굽는다 — 게임 배경을 스카이라인 쪽으로 잘라 넣고, 가는 주사선 · 아래 30% 를 먹색(#141414)에 녹인다.
+   * 2배로 굽고 절반 크기로 띄운다. PHYSICAL 은 흑백
    */
   private bakeCardFace(key: string, srcKey: string, w: number, h: number, gray: boolean): string {
     if (this.textures.exists(key)) return key;
     const R = 2;
-    const tex = this.textures.createCanvas(key, w * R, h * R);
+    const tex = this.textures.createCanvas(key, Math.round(w * R), Math.round(h * R));
     if (!tex) return key;
     const ctx = tex.getContext();
     ctx.scale(R, R);
-
-    // 둥근 모서리 — ctx.roundRect 는 오래된 웹뷰에 없다
-    const r = 14;
-    ctx.beginPath();
-    ctx.moveTo(r, 0);
-    ctx.arcTo(w, 0, w, h, r);
-    ctx.arcTo(w, h, 0, h, r);
-    ctx.arcTo(0, h, 0, 0, r);
-    ctx.arcTo(0, 0, w, 0, r);
-    ctx.closePath();
-    ctx.clip();
-
-    const th = Math.round(h * THUMB_RATIO);
+    ctx.fillStyle = '#141414';
+    ctx.fillRect(0, 0, w, h);
     if (this.textures.exists(srcKey)) {
       const src = this.textures.get(srcKey).getSourceImage() as HTMLImageElement;
       // 덮어 채우기 — 세로는 스카이라인(아래 70% 지점)에 맞춘다
-      const sc = Math.max(w / src.width, th / src.height);
-      const sw = w / sc, sh = th / sc;
-      ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) * 0.7, sw, sh, 0, 0, w, th);
+      const sc = Math.max(w / src.width, h / src.height);
+      const sw = w / sc, sh = h / sc;
+      ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) * 0.7, sw, sh, 0, 0, w, h);
       if (gray) {
-        const img = ctx.getImageData(0, 0, w * R, th * R);
+        const img = ctx.getImageData(0, 0, Math.round(w * R), Math.round(h * R));
         const d = img.data;
         for (let i = 0; i < d.length; i += 4) {
           const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
@@ -279,39 +258,23 @@ export default class DifficultySelectScene extends BaseScene {
         ctx.putImageData(img, 0, 0);
       }
     }
-    const g = ctx.createLinearGradient(0, th, 0, h);
-    g.addColorStop(0, '#fffaf0');
-    g.addColorStop(1, '#f2e6d0');
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    for (let yy = 3; yy < h; yy += 4) ctx.fillRect(0, yy, w, 1);
+    const g = ctx.createLinearGradient(0, h * 0.55, 0, h);
+    g.addColorStop(0, 'rgba(20,20,20,0)');
+    g.addColorStop(1, 'rgba(20,20,20,1)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, th, w, h - th);
+    ctx.fillRect(0, 0, w, h);
     tex.refresh();
     return key;
   }
 
-  /** 속도 = 4칸 막대, 오를수록 높아진다. (x, y) = 왼쪽 · 세로 가운데 */
-  private speedGauge(x: number, y: number, level: number, color: string): Phaser.GameObjects.Graphics {
-    const g = this.add.graphics();
-    const bw = 11, bh = 12, gap = 3;
-    const fill = Phaser.Display.Color.HexStringToColor(color).color;
-    for (let i = 0; i < 4; i++) {
-      const hh = bh * (0.45 + 0.55 * (i + 1) / 4);
-      const bx = x + i * (bw + gap), by = y + bh / 2 - hh;
-      g.fillStyle(i < level ? fill : 0x000000, i < level ? 1 : 0.12).fillRoundedRect(bx, by, bw, hh, 2);
-      g.lineStyle(1, 0x000000, 0.6).strokeRoundedRect(bx, by, bw, hh, 2);
-    }
-    return g;
-  }
-
+  /** 뒤로 — 왼쪽 위 「← 뒤로」 흰 테 칸 (랭킹 · 릴리즈 노트와 같다) */
   private createBackButton(x: number, y: number) {
-    const size = 44;
     const box = this.add.container(x, y);
-    const { originY } = bakeButton(this, 'diff_back', {
-      w: size, h: size, radius: size / 2, top: '#ffffff', bottom: '#dfe6ee', border: '#2a3340', borderW: 3,
-      lip: '#9aa6b5', lipH: 4, gloss: 0,
-    });
-    box.add(this.add.image(0, 0, 'diff_back').setOrigin(0.5, originY));
-    box.add(this.add.text(0, -1, '←', { fontSize: '24px', color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
-    wireButton(this, box, size, size, () => {
+    box.add(this.add.rectangle(0, 0, 68, 26, 0x0a0a0a, 0.85).setStrokeStyle(1, T.fg));
+    box.add(this.add.text(0, 0, '← 뒤로', { fontSize: '13px', color: T.fgCss, fontStyle: 'bold' }).setOrigin(0.5));
+    wireButton(this, box, 68, 26, () => {
       this.sound.stopAll();
       discardPendingLoads(this);
       this.scene.start('ModeSelectScene');

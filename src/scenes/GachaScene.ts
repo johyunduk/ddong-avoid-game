@@ -17,6 +17,7 @@ import { VideoReel, newReelMemo, type ReelMemo } from '../utils/videoReel';
 import BaseScene from './BaseScene';
 import { addBackground } from '../utils/background';
 import { bakeButton, bakeRadialGlow, bakeRoundedImage, gradientText, setTouchInteractive, touchArea, wireButton } from '../utils/buttonSkin';
+import { MONO, T, addTermPanel, addTermWindow, termButton } from '../ui/terminal';
 import { addCircle, addRoundRect, bakeCircle } from '../utils/bakeShape';
 
 // 개인 영상이 있는 캐릭터 — **캐릭터 정의에서 그대로 읽는다.** 영상 유무는 이미
@@ -436,7 +437,7 @@ export default class GachaScene extends BaseScene {
     } else {
       this.illustWant.set(img, key);
       if (this.textures.exists('gacha_background')) img.setTexture('gacha_background').clearTint();
-      else img.setTexture('__WHITE').setTint(0x150a2a);
+      else img.setTexture('__WHITE').setTint(0x0f0f0f);
       void this.loadIllust(def);
     }
     this.coverIllust(img);
@@ -667,8 +668,8 @@ export default class GachaScene extends BaseScene {
   private buildEventBody(b: BannerDef) {
     const W = this.scale.width, H = this.scale.height;
     if (this.textures.exists('gacha_background')) addBackground(this, 'gacha_background', W, H);
-    else this.add.rectangle(W / 2, H / 2, W, H, 0x150a2a);
-    this.add.rectangle(W / 2, H / 2, W, H, 0x0a0618, 0.35);
+    else this.add.rectangle(W / 2, H / 2, W, H, 0x0f0f0f);
+    this.add.rectangle(W / 2, H / 2, W, H, 0x0a0a0a, 0.35);
     this.eventStripImgs = [];
     for (const s of this.eventStrips(b)) {
       let key = s.key;
@@ -729,7 +730,7 @@ export default class GachaScene extends BaseScene {
     s.poly.forEach(([x, y], k) => (k ? ctx.lineTo(x - s.x0, y) : ctx.moveTo(x - s.x0, y)));
     ctx.closePath();
     ctx.clip();
-    ctx.fillStyle = '#140a2a';
+    ctx.fillStyle = '#0f0f0f';
     ctx.fillRect(0, 0, s.w, H);
     if (src) {
       const dh = H * zoom, dw = src.width * dh / src.height;
@@ -834,12 +835,9 @@ export default class GachaScene extends BaseScene {
   private createBackButton(x: number, y: number) {
     const size = 44;
     const box = this.add.container(x, y);
-    const { originY } = bakeButton(this, 'diff_back', {
-      w: size, h: size, radius: size / 2, top: '#ffffff', bottom: '#dfe6ee', border: '#2a3340', borderW: 3,
-      lip: '#9aa6b5', lipH: 4, gloss: 0,
-    });
-    box.add(this.add.image(0, 0, 'diff_back').setOrigin(0.5, originY));
-    box.add(this.add.text(0, -1, '←', { fontSize: '24px', color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
+    // 흰 터미널 「← 뒤로」 칸 (12-01) — 눌리는 크기는 44 그대로
+    box.add(this.add.rectangle(10, 0, 68, 26, 0x0a0a0a, 0.85).setStrokeStyle(1, T.fg));
+    box.add(this.add.text(10, 0, '← 뒤로', { fontSize: '13px', color: T.fgCss, fontStyle: 'bold' }).setOrigin(0.5));
     wireButton(this, box, size, size, () => {
       this.sound.stopAll();
       this.dropReel();
@@ -850,11 +848,10 @@ export default class GachaScene extends BaseScene {
   /** SKOR 알약 — 잔액 글자를 돌려준다 */
   private createSkorPill(x: number, y: number, value: string): Phaser.GameObjects.Text {
     const w = 128, h = 30;
-    addRoundRect(this, UI, x - w / 2, y - h / 2, w, h, h / 2, { fill: 0x0a0618, fillAlpha: 0.85, line: 0xffd34d, lineWidth: 1.5 });
-    this.add.text(x - 46, y, '💰', { fontSize: '14px' }).setOrigin(0.5);
-    this.add.text(x + w / 2 - 12, y, 'SKOR', { fontSize: '9px', color: '#d9c6f0', fontStyle: 'bold' }).setOrigin(1, 0.5);
+    this.add.rectangle(x, y, w, h, 0x0a0a0a, 0.85).setStrokeStyle(1, T.fg);
+    this.add.text(x + w / 2 - 10, y, 'SKOR', { fontSize: '10px', color: T.dimCss, fontFamily: MONO }).setOrigin(1, 0.5);
     // 잔액은 'SKOR' 왼쪽에 오른쪽 맞춤 — 자릿수가 늘어도 겹치지 않게
-    return this.add.text(x + w / 2 - 42, y, value, { fontSize: '14px', color: '#fff0c2', fontStyle: 'bold' }).setOrigin(1, 0.5);
+    return this.add.text(x + w / 2 - 44, y, value, { fontSize: '14px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(1, 0.5);
   }
 
   /**
@@ -870,7 +867,7 @@ export default class GachaScene extends BaseScene {
       const nb = this.neighborOf(visible, cur, dir);
       if (!nb) continue;
       const box = this.add.container(dir < 0 ? 17 : W - 17, y);
-      box.add(addRoundRect(this, UI, -14, -32, 28, 64, 10, { fill: 0x0a0618, fillAlpha: 0.5 }));
+      box.add(addRoundRect(this, UI, -14, -32, 28, 64, 10, { fill: 0x0a0a0a, fillAlpha: 0.5 }));
       box.add(this.add.text(0, -3, dir < 0 ? '‹' : '›', {
         fontSize: '36px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
       }).setOrigin(0.5));
@@ -914,7 +911,7 @@ export default class GachaScene extends BaseScene {
     const gap = 13, x0 = W / 2 - gap * (visible.length - 1) / 2;
     visible.forEach((b, i) => {
       const x = x0 + i * gap;
-      if (b === cur) addRoundRect(this, UI, x - 8, y - 3.5, 16, 7, 3.5, { fill: 0xffd34d });
+      if (b === cur) addRoundRect(this, UI, x - 8, y - 3.5, 16, 7, 0, { fill: T.fg });
       else if (this.canExchangeOf(b)) addCircle(this, UI, x, y, 3.6, { fill: 0xff5a3a });
       else addCircle(this, UI, x, y, 3.2, { fill: 0xffffff, fillAlpha: 0.55 });
     });
@@ -935,14 +932,14 @@ export default class GachaScene extends BaseScene {
     this.faceChips = [];
     if (!ids.length) return;
     const label = this.add.text(20, y, slides ? '상시 UR' : '함께 픽업', {
-      fontSize: '11px', color: '#d9c6f0', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      fontSize: '11px', color: '#e8e4d6', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0, 0.5);
     const d = 28;
     let x = 20 + Math.max(label.width, 52) + 8;
     ids.forEach((id, i) => {
       const def = getCharacterDef(id);
       const chip = this.add.container(x + d / 2, y);
-      chip.add(addCircle(this, UI, 0, 0, d / 2 + 2, { fill: 0x0a0618, fillAlpha: 0.9 }));
+      chip.add(addCircle(this, UI, 0, 0, d / 2 + 2, { fill: 0x0a0a0a, fillAlpha: 0.9 }));
       chip.add(this.faceImage(id, d));
       const ring = this.add.image(0, 0, '__DEFAULT');   // 테는 refreshFaces 가 구운 그림으로 바꿔 낀다
       chip.add(ring);
@@ -1070,8 +1067,8 @@ export default class GachaScene extends BaseScene {
   private ratesButton(x: number, y: number, b: BannerDef) {
     const w = 84, h = 28;
     const box = this.add.container(x, y);
-    box.add(addRoundRect(this, UI, -w / 2, -h / 2, w, h, h / 2, { fill: 0x0a0618, fillAlpha: 0.84, line: 0xd9c6f0, lineWidth: 1.5 }));
-    box.add(this.add.text(0, 0, '확률 보기', { fontSize: '12px', color: '#f1e6ff', fontStyle: 'bold' }).setOrigin(0.5));
+    box.add(this.add.rectangle(0, 0, w, h, 0x0a0a0a, 0.84).setStrokeStyle(1, T.fg));
+    box.add(this.add.text(0, 0, '확률 보기', { fontSize: '12px', color: '#e8e4d6', fontStyle: 'bold' }).setOrigin(0.5));
     wireButton(this, box, w, h, () => this.openRates(b), true);
   }
 
@@ -1167,17 +1164,17 @@ export default class GachaScene extends BaseScene {
     const bw = 68, bh = 34, bx = W - 16 - bw / 2;
     const countRight = bx - bw / 2 - 10;
 
-    this.add.text(20, y, '천장', { fontSize: '12px', color: '#ffd34d', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0, 0.5);
+    this.add.text(20, y, '천장', { fontSize: '12px', color: T.fgCss, fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0, 0.5);
     const count = this.add.text(countRight, y, `${ps ? ps.points : '--'} / ${p.threshold}`, {
-      fontSize: '13px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      fontSize: '13px', color: T.hiCss, fontFamily: MONO, stroke: '#000000', strokeThickness: 3,
     }).setOrigin(1, 0.5);
     const x0 = 54, x1 = countRight - Math.max(count.width, 64) - 8;
     const frac = ps ? Phaser.Math.Clamp(ps.points / p.threshold, 0, 1) : 0;
-    addRoundRect(this, UI, x0, y - 6, x1 - x0, 12, 6, { fill: 0x000000, fillAlpha: 0.55 });
-    if (frac > 0) addRoundRect(this, UI, x0, y - 6, Math.max(12, (x1 - x0) * frac), 12, 6, { fill: ps?.canExchange ? 0xffd34d : 0xffb81a });
-    addRoundRect(this, UI, x0, y - 6, x1 - x0, 12, 6, { line: 0x8a7ab8, lineAlpha: 0.9, lineWidth: 1 });
+    // 흰 테 막대(12-01 흰 터미널) — 안쪽 1px 띄우고 채운다
+    this.add.rectangle(x0, y, x1 - x0, 12, 0x000000, 0.6).setOrigin(0, 0.5).setStrokeStyle(1, T.fg);
+    if (frac > 0) this.add.rectangle(x0 + 2, y, Math.max(4, (x1 - x0 - 4) * frac), 8, T.fg, 1).setOrigin(0, 0.5);
     this.add.text(x0, H - LOBBY.pityCaption, pityCaption(b), {
-      fontSize: '11px', color: '#e8dcff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      fontSize: '11px', color: '#dedad0', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0, 0.5);
     this.exchangeButton(bx, y, bw, bh, b, ps?.canExchange ?? false);
   }
@@ -1185,17 +1182,17 @@ export default class GachaScene extends BaseScene {
   private exchangeButton(x: number, y: number, w: number, h: number, b: BannerDef, on: boolean) {
     const box = this.add.container(x, y);
     if (on) {
-      // 교환할 수 있다 — 금 판 뒤 빛이 숨 쉰다 (§5 '빛난다')
+      // 교환할 수 있다 — 반전 칸 뒤 빛이 숨 쉰다 (§5 '빛난다')
       const glow = this.add.image(0, 0, bakeRadialGlow(this, 'gacha_spark', 32))
-        .setDisplaySize(w * 1.9, h * 2.6).setTint(0xffd34d).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.3);
+        .setDisplaySize(w * 1.9, h * 2.6).setTint(T.fg).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.25);
       box.add(glow);
-      this.tweens.add({ targets: glow, alpha: 0.95, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.tweens.add({ targets: glow, alpha: 0.7, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    const skin = bakeButton(this, `gacha_exch_${on ? 'on' : 'off'}`, on
-      ? { w, h, radius: 12, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 2.5, lip: '#a8650a', lipH: 4, gloss: 0, glow: 'rgba(255,211,77,0.85)' }
-      : { w, h, radius: 12, top: '#6b6480', bottom: '#3e3852', border: '#1e1a2a', borderW: 2, lip: '#28233a', lipH: 4, gloss: 0 });
-    box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-    box.add(this.add.text(0, -1, '교환', { fontSize: '15px', fontStyle: 'bold', color: on ? '#5b2e0e' : '#c9c2da' }).setOrigin(0.5));
+    const g = this.add.graphics();
+    if (on) g.fillStyle(T.fg, 1).fillRect(-w / 2, -h / 2, w, h);
+    else g.fillStyle(0x000000, 0.55).fillRect(-w / 2, -h / 2, w, h).lineStyle(1, T.fg, 0.45).strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
+    box.add(g);
+    box.add(this.add.text(0, 0, '교환', { fontSize: '15px', fontStyle: 'bold', color: on ? T.bgCss : T.dimCss }).setOrigin(0.5));
     wireButton(this, box, w, h, () => this.onExchangeTap(b), true);
   }
 
@@ -1210,9 +1207,9 @@ export default class GachaScene extends BaseScene {
     this.faceRowSlides = false;
     const textStyle = (color: string, px = 12) => ({ fontSize: `${px}px`, color, fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 });
     this.add.text(20, y - 26, st.urHit ? 'UR 획득 — 보장 없이 진행' : `${st.max}회 안에 UR이 없으면 ${st.max}번째에 고른 UR 확정`,
-      textStyle(st.urHit ? '#b9a3d6' : '#ffe58a', 11)).setOrigin(0, 0.5);
+      textStyle(st.urHit ? '#8d8a82' : '#ffe58a', 11)).setOrigin(0, 0.5);
     let x = 20;
-    for (const [part, color] of [['초보자 ', '#ffffff'], [`${st.pullsDone} / ${st.max}`, '#ffd34d'], [`  ·  ${st.max}번째 보장`, '#d9c6f0']] as const) {
+    for (const [part, color] of [['초보자 ', '#ffffff'], [`${st.pullsDone} / ${st.max}`, '#ffd34d'], [`  ·  ${st.max}번째 보장`, '#e8e4d6']] as const) {
       x += this.add.text(x, y, part, textStyle(color)).setOrigin(0, 0.5).width - 3;   // 외곽선(3)은 폭에 들어간다
     }
     const d = 28, gap = 16;   // 얼굴 사이 16 — 손가락 영역(44)이 겹치지 않는다
@@ -1220,7 +1217,7 @@ export default class GachaScene extends BaseScene {
     const chips: { id: string; chip: Phaser.GameObjects.Container; ring: Phaser.GameObjects.Image }[] = [];
     for (const id of b.starter?.pickFrom ?? []) {
       const chip = this.add.container(x + d / 2, y);
-      chip.add(addCircle(this, UI, 0, 0, d / 2 + 2, { fill: 0x0a0618, fillAlpha: 0.9 }));
+      chip.add(addCircle(this, UI, 0, 0, d / 2 + 2, { fill: 0x0a0a0a, fillAlpha: 0.9 }));
       chip.add(this.faceImage(id, d));
       const ring = this.add.image(0, 0, '__DEFAULT');   // 테는 paint 가 구운 그림으로 바꿔 낀다
       chip.add(ring);
@@ -1231,7 +1228,7 @@ export default class GachaScene extends BaseScene {
     const paint = (cur: string | null) => {
       for (const c of chips) {
         const on = c.id === cur;
-        this.setFaceRing(c.ring, on ? 2.5 : 2, on ? 0xffd34d : 0x8a7ab8);   // 반지름 d / 2 + 1 = FACE_RING_R
+        this.setFaceRing(c.ring, on ? 2.5 : 2, on ? 0xffd34d : 0x8d8a82);   // 반지름 d / 2 + 1 = FACE_RING_R
         c.chip.setScale(on ? 1.15 : 1).setAlpha(st.urHit ? 0.4 : on || !cur ? 1 : 0.6);
       }
       if (st.urHit) pickText.setVisible(false);
@@ -1272,40 +1269,22 @@ export default class GachaScene extends BaseScene {
   }
 
   private addPullButton(x: number, y: number, w: number, h: number, type: PullType, b: BannerDef) {
+    // 흰 터미널(12-01) — 1회 = 흰 테, 10회 = 반전(흰 바탕). 이름 · 아래 값
     const multi = type === 'multi';
     const box = this.add.container(x, y);
-    const skin = bakeButton(this, `gacha_pull_${type}_${w}x${h}`, multi
-      ? { w, h, radius: 18, top: '#5a24a8', bottom: '#1e0a40', border: '#ffd34d', borderW: 3, lip: '#5a1e9c', lipH: 6, gloss: 0,
-          glow: 'rgba(255,200,90,0.8)' }
-      : { w, h, radius: 18, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 3, lip: '#a8650a', lipH: 6, gloss: 0 });
-    box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
+    box.add(addTermPanel(this, -w / 2, -h / 2, w, h, multi
+      ? { border: 'strong', fill: 'solid', titleH: h }
+      : { border: 'strong', fill: 'solid' }));
+    const ink = multi ? T.bgCss : T.hiCss;
+    box.add(this.add.text(0, -4, multi ? '10회 소환' : '1회 소환', { fontSize: '20px', fontStyle: 'bold', color: ink }).setOrigin(0.5));
+    box.add(this.add.text(0, 17, `${pullPriceOf(b, type, this.gstate)} SKOR`, { fontSize: '13px', color: ink, fontFamily: MONO }).setOrigin(0.5));
 
-    const label = this.add.text(0, -13, multi ? '10회 소환' : '1회 소환', {
-      fontSize: '21px', fontStyle: 'bold',
-      color: multi ? '#ffffff' : '#5b2e0e', stroke: multi ? '#2a0a4a' : '#ffffff', strokeThickness: multi ? 6 : 5,
-    }).setOrigin(0.5);
-    if (multi) gradientText(label, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-    box.add(label);
-
-    // 값 알약
-    const pg = addRoundRect(this, UI, -52, 7, 104, 24, 12, multi
-      ? { fill: 0x000000, fillAlpha: 0.6, line: 0xffd34d, lineWidth: 1 }
-      : { fill: 0x5a2e0e, fillAlpha: 0.85 });
-    box.add([
-      pg,
-      this.add.text(6, 19, String(pullPriceOf(b, type, this.gstate)), { fontSize: '14px', color: '#fff0c2', fontStyle: 'bold' }).setOrigin(1, 0.5),
-      this.add.text(10, 19, 'SKOR', { fontSize: '10px', color: '#ffd34d', fontStyle: 'bold' }).setOrigin(0, 0.5),
-    ]);
-
-    // 10회 할인 리본 — '1회 × 10' 대비 (보통 10%, 초보자 구간 28%)
+    // 10회 할인 — 빨간 칸(뜻이 있는 색) '1회 × 10' 대비 (보통 10%, 초보자 구간 28%)
     const pct = multi ? multiDiscountOf(b, this.gstate) : 0;
     if (pct > 0) {
-      const rib = bakeButton(this, 'gacha_sale_ribbon', {
-        w: 64, h: 22, radius: 8, top: '#ff6a5a', bottom: '#e8261a', border: '#5a0a00', borderW: 2, lip: '#5a0a00', lipH: 3, gloss: 0,
-      });
       box.add([
-        this.add.image(w / 2 - 30, -h / 2 - 2, rib.key).setOrigin(0.5, rib.originY),
-        this.add.text(w / 2 - 30, -h / 2 - 3, `${pct}% 할인`, { fontSize: '11px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5),
+        this.add.rectangle(w / 2 - 26, -h / 2, 52, 20, 0xff5a4a, 1),
+        this.add.text(w / 2 - 26, -h / 2, `-${pct}%`, { fontSize: '12px', color: '#ffffff', fontStyle: 'bold', fontFamily: MONO }).setOrigin(0.5),
       ]);
     }
 
@@ -1320,7 +1299,7 @@ export default class GachaScene extends BaseScene {
     const f = (c: RateCell) => formatRate(c.slot);
     this.add.text(cx, H - LOBBY.foot1,
       `UR ${f(r.byGrade.UR)}%  ·  SR ${f(r.byGrade.SR)}%  ·  R ${f(r.byGrade.R)}%  ·  배경화면 ${f(r.byGrade.WP)}%`, {
-        fontSize: '11px', color: '#d9c6f0', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+        fontSize: '11px', color: '#e8e4d6', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
       }).setOrigin(0.5);
     this.add.text(cx, H - LOBBY.foot2, '한 칸 기준  ·  10회 뽑기는 SR 이상 1장 확정', {
       fontSize: '10px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
@@ -1358,7 +1337,7 @@ export default class GachaScene extends BaseScene {
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     const top = Math.round((H - ph) / 2), left = Math.round(cx - pw / 2);
     const rect = new Phaser.Geom.Rectangle(left, top, pw, ph);
-    const overlay = this.add.rectangle(cx, H / 2, W, H, 0x000000, 0.62).setDepth(200).setInteractive();
+    const overlay = this.add.rectangle(cx, H / 2, W, H, 0x060606, 0.72).setDepth(200).setInteractive();
     const panel = this.add.container(0, 0).setDepth(201);
     const cleanups: (() => void)[] = [];
     const handle = {
@@ -1376,33 +1355,16 @@ export default class GachaScene extends BaseScene {
     this.reel?.pause();
     overlay.on('pointerdown', (p: Phaser.Input.Pointer) => { if (!rect.contains(p.x, p.y)) handle.close(); });
 
-    // 판 · 제목 — '보상 도착' 판과 같은 화법
-    const key = `gacha_panel_${pw}x${ph}`;
-    const skin = bakeButton(this, key, {
-      w: pw, h: ph, radius: 20, top: '#2a1460', bottom: '#120626', border: '#d38bff', borderW: 3,
-      lip: '#3a1478', lipH: 6, gloss: 0,
-    });
-    panel.add(this.add.image(cx, top + ph / 2, key).setOrigin(0.5, skin.originY));
-    const t = this.add.text(cx, top + 26, title, { fontSize: '18px', fontStyle: 'bold', stroke: '#2a0a4a', strokeThickness: 4 }).setOrigin(0.5);
-    gradientText(t, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-    panel.add(t);
-    const xb = this.add.container(left + pw - 24, top + 24);
-    xb.add(this.add.text(0, -1, '×', { fontSize: '24px', color: '#d9c6f0', fontStyle: 'bold' }).setOrigin(0.5));
-    panel.add(xb);
-    wireButton(this, xb, 32, 32, () => handle.close());
+    // 흰 터미널 창 — 홈 설정 · 보상 알림과 같은 화법 (12-01)
+    addTermWindow(this, panel, left, top, pw, ph, title, '', () => handle.close());
 
     return { panel, top, left, close: handle.close, onClose: (f: () => void) => { cleanups.push(f); } };
   }
 
-  /** 창 안 버튼 — 금(확인) · 흰(취소) */
+  /** 창 안 버튼 — 확인(반전) · 취소(흰 테) */
   private panelButton(parent: Phaser.GameObjects.Container, x: number, y: number, w: number, h: number,
     kind: 'gold' | 'white', label: string, onClick: () => void) {
-    const box = this.add.container(x, y);
-    const skin = bakeButton(this, `gacha_pbtn_${kind}_${w}x${h}`, kind === 'gold'
-      ? { w, h, radius: 14, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 3, lip: '#a8650a', lipH: 5, gloss: 0 }
-      : { w, h, radius: 14, top: '#f4f7fb', bottom: '#b8c2cf', border: '#2a3340', borderW: 2.5, lip: '#7a8594', lipH: 4, gloss: 0 });
-    box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-    box.add(this.add.text(0, -1, label, { fontSize: '16px', fontStyle: 'bold', color: kind === 'gold' ? '#5b2e0e' : '#2a3340' }).setOrigin(0.5));
+    const box = termButton(this, x, y, w, h, label, { inverse: kind === 'gold', size: 16 });
     parent.add(box);
     wireButton(this, box, w, h, onClick);
   }
@@ -1439,7 +1401,7 @@ export default class GachaScene extends BaseScene {
     let y = ui.top + 50;
     if (note) {
       ui.panel.add(this.add.text(cx, y + 2, note, {
-        fontSize: '12px', color: '#e8dcff', fontStyle: 'bold', align: 'center', wordWrap: { width: pw - 32, useAdvancedWrap: true },
+        fontSize: '12px', color: '#dedad0', fontStyle: 'bold', align: 'center', wordWrap: { width: pw - 32, useAdvancedWrap: true },
       }).setOrigin(0.5, 0));
       y += 26;
     }
@@ -1453,7 +1415,7 @@ export default class GachaScene extends BaseScene {
       const dup = getDuplicateCount(id);
       const have = owned.has(id);
       tile.add(this.add.text(0, th / 2 + 15, have ? (dup > 0 ? `보유 · 중복 ${dup}` : '보유') : '미보유', {
-        fontSize: '11px', color: have ? '#9fe8a8' : '#b9a3d6', fontStyle: 'bold',
+        fontSize: '11px', color: have ? '#9fe8a8' : '#8d8a82', fontStyle: 'bold',
       }).setOrigin(0.5));
       ui.panel.add(tile);
       wireButton(this, tile, tw, th, () => { ui.close(); onPick(id); });
@@ -1491,15 +1453,15 @@ export default class GachaScene extends BaseScene {
     };
     const heading = (s: string) => {
       y += 8;
-      y += put(x0, s, { fontSize: '15px', color: '#ffd34d', fontStyle: 'bold' }).height + 2;
+      y += put(x0, s, { fontSize: '15px', color: T.hiCss, fontStyle: 'bold' }).height + 2;
     };
-    const para = (s: string, indent = 0, color = '#e8dcff') => {
+    const para = (s: string, indent = 0, color = '#dedad0') => {
       y += put(x0 + indent, s, {
         fontSize: '12px', color, lineSpacing: 3, wordWrap: { width: x1 - x0 - indent, useAdvancedWrap: true },
       }).height + 4;
     };
     const rule = (alpha = 0.35) => {
-      list.add(this.add.graphics().lineStyle(1, 0x8a7ab8, alpha).lineBetween(x0, y, x1, y));
+      list.add(this.add.graphics().lineStyle(1, 0x8d8a82, alpha).lineBetween(x0, y, x1, y));
     };
     const idName = (r: RateRow, id: string) => (r.kind === 'wallpaper' ? getWallpaperDef(id)?.name ?? id : nameOf(id));
     const rowLabel = (r: RateRow) => {
@@ -1512,7 +1474,7 @@ export default class GachaScene extends BaseScene {
     /** 표 — 구분(이름은 아래 작은 글자) · 종당 · 합 */
     const table = (rows: RateRow[], cell: (c: RateCell) => number) => {
       const cE = x1 - 66;
-      const hs = { fontSize: '11px', color: '#b9a3d6', fontStyle: 'bold' };
+      const hs = { fontSize: '11px', color: '#8d8a82', fontStyle: 'bold' };
       put(x0, '구분', hs); put(cE, '종당', hs, 1);
       y += put(x1, '합', hs, 1).height + 2;
       rule(0.7);
@@ -1524,7 +1486,7 @@ export default class GachaScene extends BaseScene {
         put(x1, `${formatRate(cell(r.total))}%`, { ...style, color: '#ffffff' }, 1);
         y += lt.height;
         y += put(x0, r.ids.map(id => idName(r, id)).join(' · '), {
-          fontSize: '10px', color: '#b9a3d6', lineSpacing: 2, wordWrap: { width: cE - 56 - x0, useAdvancedWrap: true },
+          fontSize: '10px', color: '#8d8a82', lineSpacing: 2, wordWrap: { width: cE - 56 - x0, useAdvancedWrap: true },
         }).height + 4;
         rule();
       }
@@ -1540,7 +1502,7 @@ export default class GachaScene extends BaseScene {
         const x = x0 + k * (tw + gap) + tw / 2;
         list.add(this.wallpaperThumb(x, y + 2 + th / 2, tw, th, id));
         list.add(this.add.text(x, y + th + 8, getWallpaperDef(id)?.name ?? id, {
-          fontSize: '10px', color: '#b9a3d6', fontStyle: 'bold', align: 'center', wordWrap: { width: tw, useAdvancedWrap: true },
+          fontSize: '10px', color: '#8d8a82', fontStyle: 'bold', align: 'center', wordWrap: { width: tw, useAdvancedWrap: true },
         }).setOrigin(0.5, 0));
       });
       y += th + 8 + 30;
@@ -1548,10 +1510,10 @@ export default class GachaScene extends BaseScene {
 
     // ── 한 칸 확률 ──
     heading('한 칸 확률');
-    para('뽑기 한 칸마다 이 확률로 캐릭터 또는 배경화면 하나가 나와요', 0, '#b9a3d6');
+    para('뽑기 한 칸마다 이 확률로 캐릭터 또는 배경화면 하나가 나와요', 0, '#8d8a82');
     table(rates.rows, c => c.slot);
     const sum = rates.byGrade.UR.slot + rates.byGrade.SR.slot + rates.byGrade.R.slot + rates.byGrade.WP.slot;
-    para(`등급 합 — UR ${formatRate(rates.byGrade.UR.slot)}% · SR ${formatRate(rates.byGrade.SR.slot)}% · R ${formatRate(rates.byGrade.R.slot)}% · 배경화면 ${formatRate(rates.byGrade.WP.slot)}% · 합 ${formatRate(sum)}%`, 0, '#ffe58a');
+    para(`등급 합 — UR ${formatRate(rates.byGrade.UR.slot)}% · SR ${formatRate(rates.byGrade.SR.slot)}% · R ${formatRate(rates.byGrade.R.slot)}% · 배경화면 ${formatRate(rates.byGrade.WP.slot)}% · 합 ${formatRate(sum)}%`, 0, T.hiCss);
 
     // ── 확률 안내 (§7 문구 — 이름 · 숫자는 배너 정의에서 채운다) ──
     const std = BANNERS.find(x => x.kind === 'standard');
@@ -1572,10 +1534,10 @@ export default class GachaScene extends BaseScene {
     para('• 픽업 배너에서 각 등급의 확률은 상시 뽑기와 같고, 그중 절반이 픽업 캐릭터에게 배정됩니다. 나머지 절반은 같은 등급의 상시 캐릭터가 나눕니다. 배경화면 확률의 절반은 픽업 캐릭터의 전용 배경화면에 배정됩니다.');
     para('• 10회 뽑기 확정: 10회 뽑기에서 앞의 9칸에 SR 이상 캐릭터가 없으면, 10번째 칸은 SR 이상 캐릭터 중에서 아래 \'확정 칸 확률\'로 결정됩니다(배경화면은 나오지 않습니다). 1회 뽑기에는 적용되지 않습니다. 이 규칙을 포함한 10회 뽑기의 칸당 실효 확률은 아래 표와 같습니다.');
     y += 2;
-    put(x0 + 10, `확정 칸 확률 (SR 이상 = 100%) — 발동 확률 ${formatRate(rates.guaranteeTrigger)}%`, { fontSize: '12px', color: '#ffd34d', fontStyle: 'bold' });
+    put(x0 + 10, `확정 칸 확률 (SR 이상 = 100%) — 발동 확률 ${formatRate(rates.guaranteeTrigger)}%`, { fontSize: '12px', color: T.hiCss, fontStyle: 'bold' });
     y += 20;
     table(rates.rows.filter(r => r.kind === 'character' && (r.grade === 'UR' || r.grade === 'SR')), c => c.guarantee);
-    y += put(x0 + 10, '10회 뽑기 칸당 실효 확률', { fontSize: '12px', color: '#ffd34d', fontStyle: 'bold' }).height + 2;
+    y += put(x0 + 10, '10회 뽑기 칸당 실효 확률', { fontSize: '12px', color: T.hiCss, fontStyle: 'bold' }).height + 2;
     table(rates.rows, c => c.multi);
     para('• 천장(교환): 뽑을 때마다 그 배너의 천장 포인트가 1씩(10회 뽑기는 10) 쌓입니다. 포인트가 기준에 이르면 아래 캐릭터 1명과 교환할 수 있으며, 교환하면 기준만큼 포인트가 차감됩니다.');
     if (std?.pity) para(`- 상시 뽑기: ${std.pity.threshold}포인트 → 상시 UR 캐릭터 중 1명 선택 (${names(std)})`, 12);
@@ -1603,7 +1565,7 @@ export default class GachaScene extends BaseScene {
     let scroll = 0;
     const thumbH = maxScroll > 0 ? Math.max(30, vp.height * vp.height / y) : 0;
     const thumb = maxScroll > 0
-      ? this.add.rectangle(vp.right - 5, vp.y, 4, thumbH, 0xd9c6f0, 0.6).setOrigin(0.5, 0).setDepth(203)
+      ? this.add.rectangle(vp.right - 5, vp.y, 4, thumbH, 0xe8e4d6, 0.6).setOrigin(0.5, 0).setDepth(203)
       : null;
     ui.onClose(() => thumb?.destroy());
     const apply = () => {
@@ -1737,8 +1699,8 @@ export default class GachaScene extends BaseScene {
     const box = this.add.container(W / 2, y).setDepth(1000);
     box.add(this.add.graphics()
       .fillStyle(0x000000, 0.35).fillRoundedRect(-tw / 2 + 2, -th / 2 + 4, tw, th, 14)
-      .fillStyle(0x1e1236, 0.97).fillRoundedRect(-tw / 2, -th / 2, tw, th, 14)
-      .lineStyle(2, 0xd38bff).strokeRoundedRect(-tw / 2, -th / 2, tw, th, 14));
+      .fillStyle(0x141414, 0.97).fillRoundedRect(-tw / 2, -th / 2, tw, th, 14)
+      .lineStyle(2, 0xe8e4d6).strokeRoundedRect(-tw / 2, -th / 2, tw, th, 14));
     box.add(this.add.text(0, 0, message, {
       fontSize: '14px', color: '#ffffff', fontStyle: 'bold', align: 'center', wordWrap: { width: tw - 24, useAdvancedWrap: true },
     }).setOrigin(0.5));
@@ -2079,7 +2041,7 @@ export default class GachaScene extends BaseScene {
     // ── 배경: 그 배경화면을 어둡게 ──
     if (def && this.textures.exists(def.bgKey)) addBackground(this, def.bgKey, W, H);
     else this.add.rectangle(cx, H / 2, W, H, 0x050515);
-    this.add.rectangle(cx, H / 2, W, H, 0x0a0618, 0.55);
+    this.add.rectangle(cx, H / 2, W, H, 0x0a0a0a, 0.55);
 
     // ── 카드 (360x233, 폭이 모자라면 줄인다) ──
     const cw = Math.min(360, W - 30), ch = Math.round(cw * 233 / 360);
@@ -2110,7 +2072,7 @@ export default class GachaScene extends BaseScene {
     };
     chip(-cw / 2 + 12, -1, '배경화면', 0x0a1a2e, WP_CARD_TEAL, '#e8f8ff');
     if (wp.isNew) card.add(this.newTag(cw / 2 - 38, -ch / 2 + 23, 54));
-    else chip(cw / 2 - 12, 1, '보유 중', 0x1e1236, 0x8a7ab8, '#e6dcff');
+    else chip(cw / 2 - 12, 1, '보유 중', 0x141414, 0x8d8a82, '#e8e4d6');
     card.setScale(0.6).setAlpha(0);
     this.tweens.add({
       targets: card, scale: 1, alpha: 1, duration: 420, ease: 'Back.easeOut',
@@ -2126,7 +2088,7 @@ export default class GachaScene extends BaseScene {
       parts.push(this.add.text(cx, nameY + 38, def.description, { fontSize: '14px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5));
     }
     parts.push(this.add.text(cx, nameY + 64, wp.isNew ? '설정에서 바로 바꿀 수 있어요' : '이미 가진 배경화면이에요', {
-      fontSize: '12px', color: wp.isNew ? '#9fdcff' : '#b9a3d6', fontStyle: 'bold',
+      fontSize: '12px', color: wp.isNew ? '#9fdcff' : '#8d8a82', fontStyle: 'bold',
     }).setOrigin(0.5));
     parts.forEach(p => (p as Phaser.GameObjects.Text).setAlpha(0));
     this.tweens.add({ targets: parts, alpha: 1, duration: 300, delay: 300 });
@@ -2137,7 +2099,7 @@ export default class GachaScene extends BaseScene {
       return;
     }
     const hint = this.add.text(cx, H - 40, isLast ? '화면을 누르면 결과로' : `화면을 누르면 다음으로  (${this.revealItemIndex + 1}/${this.revealItems.length})`, {
-      fontSize: '12px', color: '#b9a3d6',
+      fontSize: '12px', color: '#8d8a82',
     }).setOrigin(0.5);
     this.tweens.add({ targets: hint, alpha: { from: 0.35, to: 1 }, duration: 600, yoyo: true, repeat: -1 });
 
@@ -2346,11 +2308,11 @@ export default class GachaScene extends BaseScene {
   private dupTag(x: number, y: number, w: number, meta: PullMeta, px: number): Phaser.GameObjects.GameObject[] {
     const up = meta.awakenUp;
     const label = this.add.text(x, y, up ? `각성 ★${meta.level} 달성!` : '중복 +1', {
-      fontSize: `${px}px`, color: up ? '#5a2a00' : '#d9c6f0', fontStyle: 'bold',
+      fontSize: `${px}px`, color: up ? '#5a2a00' : '#e8e4d6', fontStyle: 'bold',
     }).setOrigin(0.5);
     const tw = Math.max(w, label.width + 14), th = px + 10;
-    const g = this.add.graphics().fillStyle(up ? 0xffd34d : 0x140e28, up ? 1 : 0.86).fillRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2)
-      .lineStyle(1.2, up ? 0x5a2a00 : 0x8a7ab8).strokeRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2);
+    const g = this.add.graphics().fillStyle(up ? 0xffd34d : 0x111111, up ? 1 : 0.86).fillRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2)
+      .lineStyle(1.2, up ? 0x5a2a00 : 0x8d8a82).strokeRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2);
     this.children.bringToTop(label);   // 폭을 재려고 글자를 먼저 만들었다 — 판 위로 올린다
     return [g, label];
   }
@@ -2437,7 +2399,7 @@ export default class GachaScene extends BaseScene {
   private tagPill(x: number, y: number, label: string, px: number): Phaser.GameObjects.GameObject[] {
     const t = this.add.text(x, y, label, { fontSize: `${px}px`, color: '#ffe08a', fontStyle: 'bold' }).setOrigin(0.5);
     const tw = t.width + 12, th = px + 9;
-    const g = this.add.graphics().fillStyle(0x140e28, 0.9).fillRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2)
+    const g = this.add.graphics().fillStyle(0x111111, 0.9).fillRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2)
       .lineStyle(1.2, 0xffd34d).strokeRoundedRect(x - tw / 2, y - th / 2, tw, th, th / 2);
     this.children.bringToTop(t);   // 폭을 재려고 글자를 먼저 만들었다 — 판 위로 올린다
     return [g, t];
@@ -2463,28 +2425,14 @@ export default class GachaScene extends BaseScene {
 
     // SKOR 알약
     const pw = 150;
-    this.add.graphics().fillStyle(0x0a0618, 0.84).fillRoundedRect(cx - pw / 2, y - 46 - 13, pw, 26, 13)
-      .lineStyle(1.5, 0xffd34d).strokeRoundedRect(cx - pw / 2, y - 46 - 13, pw, 26, 13);
-    this.add.text(cx, y - 46, `💰 ${Math.floor(this.remainingSkor).toLocaleString()} SKOR`, {
-      fontSize: '13px', color: '#fff0c2', fontStyle: 'bold',
+    this.add.rectangle(cx, y - 46, pw, 26, 0x0a0a0a, 0.88).setStrokeStyle(1, T.fg);
+    this.add.text(cx, y - 46, `${Math.floor(this.remainingSkor).toLocaleString()} SKOR`, {
+      fontSize: '13px', color: T.hiCss, fontFamily: MONO,
     }).setOrigin(0.5);
 
     const make = (x: number, w: number, kind: 'gold' | 'purple' | 'white', label: string, sub: string | null, onClick: () => void) => {
-      const box = this.add.container(x, y);
-      const skin = bakeButton(this, `gacha_res_${kind}_${w}`, kind === 'gold'
-        ? { w, h, radius: 16, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 3, lip: '#a8650a', lipH: 5, gloss: 0 }
-        : kind === 'purple'
-          ? { w, h, radius: 16, top: '#5a24a8', bottom: '#1e0a40', border: '#ffd34d', borderW: 3, lip: '#5a1e9c', lipH: 5, gloss: 0, glow: 'rgba(255,200,90,0.6)' }
-          : { w, h, radius: 16, top: '#f4f7fb', bottom: '#b8c2cf', border: '#2a3340', borderW: 2.5, lip: '#7a8594', lipH: 4, gloss: 0 });
-      box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-      const tc = kind === 'gold' ? '#5b2e0e' : kind === 'purple' ? '#ffe08a' : '#2a3340';
-      const st = kind === 'gold' ? '#ffffff' : '#2a0a4a';
-      if (sub) {
-        box.add(this.add.text(0, -9, label, { fontSize: '17px', color: tc, fontStyle: 'bold', stroke: st, strokeThickness: 3 }).setOrigin(0.5));
-        box.add(this.add.text(0, 12, sub, { fontSize: '11px', color: tc, fontStyle: 'bold' }).setOrigin(0.5));
-      } else {
-        box.add(this.add.text(0, 0, label, { fontSize: '16px', color: tc, fontStyle: 'bold' }).setOrigin(0.5));
-      }
+      // 흰 터미널 — 10회 더 = 반전, 1회 더 · 닫기 = 흰 테
+      const box = termButton(this, x, y, w, h, label, { inverse: kind === 'purple', size: sub ? 17 : 16, sub: sub ?? undefined });
       wireButton(this, box, w, h, onClick, true);
     };
     pulls.forEach((p, i) => {
@@ -2566,12 +2514,12 @@ export default class GachaScene extends BaseScene {
     }
 
     this.resultBackdrop(0.62);
-    const title = this.add.text(cx, 40, '소환 결과', { fontSize: '26px', fontStyle: 'bold', stroke: '#2a0a4a', strokeThickness: 4 }).setOrigin(0.5);
-    gradientText(title, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
+    this.add.text(cx, 40, '소환 결과', { fontSize: '26px', fontStyle: 'bold', color: T.hiCss }).setOrigin(0.5)
+      .setShadow(0, 0, 'rgba(232,228,214,0.5)', 8, false, true);
     const nNew = this.pullResults.filter(p => p.isNew).length;
     const counts = [`신규 ${nNew}`, `중복 ${this.pullResults.length - nNew}`];
     if (this.wpResults.length) counts.push(`배경화면 ${this.wpResults.length}`);
-    this.add.text(cx, 68, counts.join(' · '), { fontSize: '13px', color: '#d9c6f0', fontStyle: 'bold' }).setOrigin(0.5);
+    this.add.text(cx, 68, counts.join(' · '), { fontSize: '13px', color: '#e8e4d6', fontStyle: 'bold' }).setOrigin(0.5);
 
     // ── 캐릭터 카드 — 등급순 5열 (UR → SR → R, 같은 등급은 뽑은 순서) ──
     const RANK: Record<string, number> = { UR: 0, SR: 1, R: 2 };

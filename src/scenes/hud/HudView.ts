@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import { bakeButton } from '../../utils/buttonSkin';
+import { MONO, T, addTermPanel } from '../../ui/terminal';
 
 /**
  * 게임 중 위쪽 HUD (C안 — 2026-10-07 대표 채택). 위 60px 안에서 끝낸다.
  *
- *   왼쪽  점수 알약 (보라)
- *   오른쪽 최고 알약 (금 테) — EXTREME 이면 아래 줄에 캐릭터 최고. 이번 판 시작 때 최고를 넘기면 금빛 판으로 뒤집힌다
+ *   왼쪽  점수 칸 (흰 터미널, 12-01 — 예전 보라 알약)
+ *   오른쪽 최고 칸 (흰 터미널) — EXTREME 이면 아래 줄에 캐릭터 최고. 이번 판 시작 때 최고를 넘기면 금빛 판으로 뒤집힌다
  *   그 아래 화면 폭의 얇은 진행선 — 시작 때 최고 대비 지금 점수
  *   피버: 위 가장자리 아래 주황 알약 (「FEVER TIME」 + 남은 초). 레인보우 피버는 같은 자리 분홍-보라 알약
  *   특수똥 획득 글자는 그 바로 아래
@@ -181,42 +182,32 @@ export class HudView {
     const { scene } = this;
     const W = scene.scale.width;
 
-    // 점수 알약 (왼쪽)
+    // 점수 칸 (왼쪽) — 흰 터미널 칸(대표 12-01 「흰색으로 진행」, 예전 보라 알약). 판은 한 번 굽는다
     const sw = Math.min(170, Math.round(W * 0.38));
-    const sp = bakeButton(scene, `hud_score_${sw}`, {
-      w: sw, h: PILL_H, radius: PILL_H / 2, top: '#5a24a8', bottom: '#1e0a40', border: '#c9a0ff', borderW: 2, lip: '#12062a', lipH: 3, gloss: 0,
-    });
-    scene.add.image(12 + sw / 2, PILL_Y, sp.key).setOrigin(0.5, sp.originY).setDepth(DEPTH);
-    scene.add.text(26, PILL_Y, '점수', { fontSize: '12px', color: '#d9c6f0', fontStyle: 'bold' }).setOrigin(0, 0.5).setDepth(DEPTH + 1);
-    this.scoreValue = scene.add.text(60, PILL_Y, '0', {
-      fontSize: '24px', color: '#ffffff', fontStyle: 'bold', stroke: '#1e0a40', strokeThickness: 4,
+    addTermPanel(scene, 12, PILL_Y - PILL_H / 2, sw, PILL_H, { border: 'strong', fill: 'solid' }).setDepth(DEPTH).setAlpha(0.9);
+    scene.add.text(24, PILL_Y, 'SCORE', { fontSize: '11px', color: T.dimCss, fontFamily: MONO }).setOrigin(0, 0.5).setDepth(DEPTH + 1);
+    this.scoreValue = scene.add.text(70, PILL_Y, '0', {
+      fontSize: '24px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
     }).setOrigin(0, 0.5).setDepth(DEPTH + 1);
 
-    // 최고 알약 (오른쪽) — 평소 판 / 신기록 판 둘 다 구워 두고 보이기만 바꾼다
-    const bw = 150, bx = W - 12 - bw / 2;
-    const bp = bakeButton(scene, 'hud_best', {
-      w: bw, h: PILL_H, radius: 16, top: '#2a2010', bottom: '#0e0a04', border: '#ffd34d', borderW: 2, lip: '#000000', lipH: 3, gloss: 0,
-    });
-    const rp = bakeButton(scene, 'hud_best_record', {
-      w: bw, h: PILL_H, radius: 16, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 2, lip: '#a8650a', lipH: 3, gloss: 0,
-      glow: 'rgba(255,200,80,0.8)',
-    });
-    this.bestPlate = scene.add.image(bx, PILL_Y, bp.key).setOrigin(0.5, bp.originY).setDepth(DEPTH);
-    this.recordPlate = scene.add.image(bx, PILL_Y, rp.key).setOrigin(0.5, rp.originY).setDepth(DEPTH).setVisible(false);
-    this.bestLabel = scene.add.text(W - 12 - bw + 14, PILL_Y, '최고', { fontSize: '12px', color: '#ffe9a8', fontStyle: 'bold' })
+    // 최고 칸 (오른쪽) — 평소 판 / 신기록 판(반전) 둘 다 구워 두고 보이기만 바꾼다
+    const bw = 150, bx = W - 12 - bw;
+    this.bestPlate = addTermPanel(scene, bx, PILL_Y - PILL_H / 2, bw, PILL_H, { border: 'strong', fill: 'solid' }).setDepth(DEPTH).setAlpha(0.9);
+    this.recordPlate = addTermPanel(scene, bx, PILL_Y - PILL_H / 2, bw, PILL_H, { border: 'strong', fill: 'solid', titleH: PILL_H }).setDepth(DEPTH).setVisible(false);
+    this.bestLabel = scene.add.text(bx + 12, PILL_Y, 'BEST', { fontSize: '11px', color: T.dimCss, fontFamily: MONO })
       .setOrigin(0, 0.5).setDepth(DEPTH + 1);
-    this.bestValue = scene.add.text(W - 26, withChar ? PILL_Y - 7 : PILL_Y, '', {
-      fontSize: withChar ? '17px' : '19px', color: '#ffffff', fontStyle: 'bold',
+    this.bestValue = scene.add.text(W - 24, withChar ? PILL_Y - 7 : PILL_Y, '', {
+      fontSize: withChar ? '17px' : '19px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
     }).setOrigin(1, 0.5).setDepth(DEPTH + 1);
     if (withChar) {
-      this.charLine = scene.add.text(W - 26, PILL_Y + 11, '', { fontSize: '11px', color: '#aaddff', fontStyle: 'bold' })
+      this.charLine = scene.add.text(W - 24, PILL_Y + 11, '', { fontSize: '11px', color: T.fgCss, fontStyle: 'bold' })
         .setOrigin(1, 0.5).setDepth(DEPTH + 1);
     }
 
     // 진행선 — 트랙 + 막대(scaleX 만 바꾼다)
     const bw2 = W - 28;
     scene.add.rectangle(14, BAR_Y, bw2, BAR_H, 0x000000, 0.4).setOrigin(0, 0.5).setDepth(DEPTH);
-    this.barFill = scene.add.rectangle(14, BAR_Y, bw2, BAR_H, 0xffd34d, 1).setOrigin(0, 0.5).setDepth(DEPTH + 1).setScale(0, 1);
+    this.barFill = scene.add.rectangle(14, BAR_Y, bw2, BAR_H, T.fg, 1).setOrigin(0, 0.5).setDepth(DEPTH + 1).setScale(0, 1);
 
     this.setScore(0);
   }
@@ -231,10 +222,12 @@ export class HudView {
       this.record = true;
       this.bestPlate.setVisible(false);
       this.recordPlate.setVisible(true);
-      this.bestLabel.setText('신기록').setColor('#5b2e0e');
-      this.bestValue.setColor('#3a1d00');
-      this.charLine?.setColor('#5b2e0e');
-      this.scene.tweens.add({ targets: this.recordPlate, scale: { from: 1.15, to: 1 }, duration: 260, ease: 'Back.easeOut' });
+      this.bestLabel.setText('NEW').setColor(T.bgCss);
+      this.bestValue.setColor(T.bgCss);
+      this.charLine?.setColor(T.bgCss);
+      // 판은 2배로 구워 setDisplaySize 로 줄여 둔 것 — scale 을 1 로 돌리면 두 배가 되니 지금 배율 기준으로 튕긴다
+      const sx = this.recordPlate.scaleX, sy = this.recordPlate.scaleY;
+      this.scene.tweens.add({ targets: this.recordPlate, scaleX: { from: sx * 1.15, to: sx }, scaleY: { from: sy * 1.15, to: sy }, duration: 260, ease: 'Back.easeOut' });
     }
     const bt = Math.max(this.bestAtStart, this.record ? score : 0).toLocaleString();
     if (bt !== this.lastBestText) { this.bestValue.setText(bt); this.lastBestText = bt; }

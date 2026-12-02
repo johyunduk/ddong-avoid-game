@@ -3,25 +3,27 @@ import { RELEASE_NOTES, type ReleaseNote, type ReleaseTag } from '../data/releas
 import BaseScene from './BaseScene';
 import { addBackground } from '../utils/background';
 import { textContentHeight } from '../utils/textSafety';
-import { bakeButton, bakeRoundedImage, clipToViewport, gradientText, wireButton } from '../utils/buttonSkin';
+import { bakeRoundedImage, clipToViewport, wireButton } from '../utils/buttonSkin';
+import { MONO, T, addTermPanel, termBox, termText } from '../ui/terminal';
 import { getCharacterDef, getGradeColorInt } from '../utils/character';
-import { addCircle, addRoundRect, bakeShape, cssColor } from '../utils/bakeShape';
+import { bakeShape, cssColor } from '../utils/bakeShape';
 
 /**
  * 릴리스 노트 (A안) — 최신 버전은 펼친 큰 카드(그 버전 캐릭터 배너 · NEW · 분류 칩 · 줄), 지난 버전은 접힌 한 줄.
  * 접힌 줄을 누르면 그 아래로 펼친다. 펼칠 때만 내용을 만들고, 접으면 지운다.
- * 시안: ddong-fx-work/release-notes/A_*.png
+ * 흰 터미널 결(12-01 「흰색으로 진행」, 리눅스 말은 12-01 「줄여 줘」로 뺌). 시안: 작업실 사본(레포 밖) mockups/collection/w-notes.html (?c=white)
  *
  * 스크롤은 장면 전체 드래그 · 휠. 칸(접힌 줄 · 더보기)은 **떼는 순간** 손가락이 거의 안 움직였을 때만 눌린 것으로 친다 —
  * 누르는 순간 반응하면 목록을 끌려고 댄 손가락이 칸을 펼쳐 버린다
  */
 
-const CHIP: Record<ReleaseTag, [number, string]> = {
-  '새 캐릭터': [0xb36bff, '#ffffff'],
-  '개선': [0x2fbf71, '#ffffff'],
-  '수정': [0xe8463a, '#ffffff'],
-  '밸런스': [0xff9f1a, '#3a1a00'],
-  '안내': [0x6a7a90, '#ffffff'],
+/** 분류 꼬리표 — [개선] 처럼 글자색으로만 (터미널 결). 색은 뜻이 있어 남긴다 */
+const TAG_COLOR: Record<ReleaseTag, string> = {
+  '새 캐릭터': '#e58cff',
+  '개선': T.r,
+  '수정': T.red,
+  '밸런스': T.ur,
+  '안내': T.sr,
 };
 /** 최신 카드에 처음부터 보이는 줄 수 — 나머지는 '더보기' */
 const LATEST_LINES = 7;
@@ -73,7 +75,7 @@ export default class ReleaseNotesScene extends BaseScene {
     const W = this.scale.width;
     const H = this.scale.height;
     const cx = W / 2;
-    const top = 76, bottom = H - 10;
+    const top = 86, bottom = H - 10;
 
     this.scrollY = 0;
     this.maxScrollY = 0;
@@ -86,7 +88,7 @@ export default class ReleaseNotesScene extends BaseScene {
     this.viewport = new Phaser.Geom.Rectangle(0, top, W, bottom - top);
 
     addBackground(this, 'background2', W, H);
-    this.add.rectangle(cx, H / 2, W, H, 0x0a0616, 0.69);
+    this.add.rectangle(cx, H / 2, W, H, 0x0f0f0f, 0.92);
 
     // 목록 — 마스크 안에서 움직인다
     const maskShape = this.make.graphics({ x: 0, y: 0 });
@@ -103,8 +105,8 @@ export default class ReleaseNotesScene extends BaseScene {
     for (const note of RELEASE_NOTES.slice(1)) this.blocks.push(this.buildOlder(note));
 
     // 스크롤 막대
-    this.track = this.add.rectangle(W - 6, (top + bottom) / 2, 4, bottom - top - 8, 0xffffff, 0.16).setDepth(10);
-    this.thumb = this.add.rectangle(W - 6, top + 4, 4, 30, 0xffd34d, 0.86).setOrigin(0.5, 0).setDepth(10);
+    this.track = this.add.rectangle(W - 6, (top + bottom) / 2, 3, bottom - top - 8, T.fg, 0.12).setDepth(10);
+    this.thumb = this.add.rectangle(W - 6, top + 4, 3, 30, T.fg, 0.7).setOrigin(0.5, 0).setDepth(10);
 
     this.relayout();
     this.setupScrollInput();
@@ -113,27 +115,15 @@ export default class ReleaseNotesScene extends BaseScene {
 
   // ── 머리 ──────────────────────────────────────────────────────────────
 
-  private createHeader(cx: number) {
-    const pw = Math.min(230, this.scale.width - 150);
-    const plank = bakeButton(this, `rn_plank_${pw}`, {
-      w: pw, h: 52, radius: 16, top: '#c98a4a', bottom: '#8a5226', border: '#3a1f0a', borderW: 3,
-      lip: '#5b3416', lipH: 5, gloss: 0,
-    });
-    this.add.image(cx, 38, plank.key).setOrigin(0.5, plank.originY).setDepth(10);
-    const title = this.add.text(cx, 37, '릴리즈 노트', {
-      fontSize: '24px', fontStyle: 'bold', stroke: '#3a1f0a', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(10);
-    gradientText(title, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-
-    // 뒤로가기 — 왼쪽 위 둥근 버튼
-    const back = this.add.container(34, 38).setDepth(11);
-    const skin = bakeButton(this, 'rn_back', {
-      w: 44, h: 44, radius: 22, top: '#ffffff', bottom: '#dfe6ee', border: '#2a3340', borderW: 3,
-      lip: '#9aa6b5', lipH: 4, gloss: 0,
-    });
-    back.add(this.add.image(0, 0, 'rn_back').setOrigin(0.5, skin.originY));
-    back.add(this.add.text(0, -1, '←', { fontSize: '24px', color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
-    wireButton(this, back, 44, 44, () => this.scene.start('ModeSelectScene'));
+  private createHeader(_cx: number) {
+    // 위 띠 — 목록이 밑으로 지나가도 머리가 덮이게
+    this.add.rectangle(0, 0, this.scale.width, 84, 0x0f0f0f, 1).setOrigin(0).setDepth(9);
+    // 뒤로가기 — 「← 뒤로」 흰 테 칸
+    const back = this.add.container(50, 26).setDepth(11);
+    back.add(termBox(this, -34, -12, 68, 24));
+    back.add(termText(this, 0, 0, '← 뒤로', { size: 13, bold: true, color: T.fgCss }).setOrigin(0.5));
+    wireButton(this, back, 68, 24, () => this.scene.start('ModeSelectScene'));
+    termText(this, 16, 60, '릴리즈 노트', { size: 26, bold: true, color: T.hiCss, glow: true }).setOrigin(0, 0.5).setDepth(10);
   }
 
   // ── 최신 버전 — 펼친 큰 카드 ─────────────────────────────────────────
@@ -154,10 +144,10 @@ export default class ReleaseNotesScene extends BaseScene {
         const key = bakeRoundedImage(this, `rn_bannerR_${id}_${Math.round(bw)}`, `rn_banner_${id}`, bw, 92, 12, 0.35);
         box.add(this.add.image(bx, y, key).setOrigin(0).setDisplaySize(bw, 92));
         const def = getCharacterDef(id);
-        const label = this.add.text(0, 0, `${def.grade} ${def.name}`, { fontSize: '12px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5);
-        const lw = label.width + 22;
+        const label = this.add.text(0, 0, `${def.grade} ${def.name}`, { fontSize: '12px', color: T.hiCss, fontStyle: 'bold' }).setOrigin(0.5);
+        const lw = label.width + 18;
         const px = bx + 8 + lw / 2, py = y + 78;
-        box.add(addRoundRect(this, 'rn', px - lw / 2, py - 11, lw, 22, 11, { fill: 0x0a0616, fillAlpha: 0.82, line: getGradeColorInt(def), lineWidth: 1.5 }));
+        box.add(this.add.rectangle(px, py, lw, 22, 0x060606, 0.85).setStrokeStyle(1, getGradeColorInt(def)));
         box.add(label.setPosition(px, py));
       });
       y += 92 + 20;
@@ -165,12 +155,11 @@ export default class ReleaseNotesScene extends BaseScene {
       y += 16;
     }
 
-    const ver = this.add.text(16, y, note.version, { fontSize: '24px', fontStyle: 'bold', stroke: '#2a0a4a', strokeThickness: 3 }).setOrigin(0, 0.5);
-    gradientText(ver, [[0, '#fff7c2'], [1, '#ffb01a']]);
-    const nx = 16 + ver.width + 30;
-    box.add([ver, addRoundRect(this, 'rn', nx - 23, y - 11, 46, 22, 11, { fill: 0xff3b2f, line: 0x5a0a00, lineWidth: 1.5 }),
-    this.add.text(nx, y, 'NEW', { fontSize: '12px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5),
-    this.add.text(cw - 16, y, note.date, { fontSize: '13px', color: '#d9c6f0', fontStyle: 'bold' }).setOrigin(1, 0.5)]);
+    const ver = this.add.text(16, y, note.version, { fontSize: '24px', fontStyle: 'bold', color: T.hiCss, fontFamily: MONO }).setOrigin(0, 0.5);
+    const nx = 16 + ver.width + 28;
+    box.add([ver, this.add.rectangle(nx, y, 44, 20, T.fg, 1),
+    this.add.text(nx, y, 'NEW', { fontSize: '12px', color: T.bgCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(0.5),
+    this.add.text(cw - 16, y, note.date, { fontSize: '12px', color: T.dimCss, fontFamily: MONO }).setOrigin(1, 0.5)]);
     y += 20;
 
     // 줄 — 접혀 있으면 앞 LATEST_LINES 줄을 2줄로 자르고, 더보기를 누르면 전부 다 보인다
@@ -181,8 +170,8 @@ export default class ReleaseNotesScene extends BaseScene {
     if (rest > 0) {
       y += 6;
       const more = this.add.container(cw / 2, y + 14);
-      more.add(addRoundRect(this, 'rn', -75, -14, 150, 28, 14, { fill: 0xffffff, fillAlpha: 0.12, line: 0xffd34d, lineWidth: 1 }));
-      more.add(this.add.text(-8, 0, this.latestExpanded ? '접기' : `더보기 · ${rest}줄`, { fontSize: '12px', color: '#ffe08a', fontStyle: 'bold' }).setOrigin(0.5));
+      more.add(this.add.rectangle(0, 0, 150, 28, 0x0f0f0f, 1).setStrokeStyle(1, T.fg));
+      more.add(this.add.text(-8, 0, this.latestExpanded ? '접기' : `더보기 · ${rest}줄`, { fontSize: '12px', color: T.fgCss, fontStyle: 'bold' }).setOrigin(0.5));
       more.add(this.chevron(50, 0, 5, this.latestExpanded ? -90 : 90));
       this.makeTappable(more, 150, 44, () => {
         this.latestExpanded = !this.latestExpanded;
@@ -193,11 +182,7 @@ export default class ReleaseNotesScene extends BaseScene {
     }
     y = Math.round(y + 18);
 
-    const skin = bakeButton(this, `rn_latest_${cw}x${y}`, {
-      w: cw, h: y, radius: 18, top: '#3a1478', bottom: '#120626', border: '#ffd34d', borderW: 3,
-      lip: '#5a1e9c', lipH: 6, gloss: 0, glow: 'rgba(255,200,90,0.63)',
-    });
-    box.addAt(this.add.image(cw / 2, y / 2, skin.key).setOrigin(0.5, skin.originY), 0);
+    box.addAt(addTermPanel(this, 0, 0, cw, y, { border: 'soft', fill: 'soft', brackets: true }), 0);
     return { box, h: y + 6 };
   }
 
@@ -219,28 +204,24 @@ export default class ReleaseNotesScene extends BaseScene {
     this.list.add(box);
 
     const row = this.add.container(cw / 2, rh / 2);
-    const skin = bakeButton(this, `rn_row_${cw}${open ? '_open' : ''}`, {
-      w: cw, h: rh, radius: 14, top: '#2a1a4a', bottom: '#160c2a', border: open ? '#ffd34d' : '#6a4a9a', borderW: 2,
-      lip: '#0e0820', lipH: 4, gloss: 0,
-    });
-    row.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
+    row.add(termBox(this, -cw / 2, -rh / 2, cw, rh, open));
     const L = -cw / 2;
-    row.add(this.add.text(L + 14, -10, note.version, { fontSize: '17px', color: '#ffd34d', fontStyle: 'bold' }).setOrigin(0, 0.5));
-    row.add(this.add.text(L + 14, 12, note.date, { fontSize: '11px', color: '#b9a3d6' }).setOrigin(0, 0.5));
+    row.add(this.add.text(L + 14, -9, note.version, { fontSize: '16px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO }).setOrigin(0, 0.5));
+    row.add(this.add.text(L + 14, 12, note.date, { fontSize: '10px', color: T.dimCss, fontFamily: MONO }).setOrigin(0, 0.5));
 
     let x = L + 100;
     for (const id of note.characters.slice(0, 2)) {
       if (!this.textures.exists(`rn_face_${id}`)) continue;
-      const key = bakeRoundedImage(this, `rn_faceR_${id}`, `rn_face_${id}`, 34, 34, 17);
-      row.add(this.add.image(x + 17, 0, key).setDisplaySize(34, 34));
-      row.add(addCircle(this, 'rn', x + 17, 0, 17, { line: getGradeColorInt(getCharacterDef(id)), lineWidth: 2 }));   // 도형 테도 매 프레임 다시 그린다 — 구운 그림
+      const key = bakeRoundedImage(this, `rn_faceR_${id}`, `rn_face_${id}`, 32, 32, 0);
+      row.add(this.add.image(x + 17, 0, key).setDisplaySize(32, 32));
+      row.add(this.add.rectangle(x + 17, 0, 32, 32).setStrokeStyle(1, getGradeColorInt(getCharacterDef(id))));
       x += 38;
     }
     const summaryW = cw / 2 - 40 - (x + 6);
-    const summary = this.add.text(x + 6, -8, '', { fontSize: '12px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0, 0.5);
+    const summary = this.add.text(x + 6, -8, '', { fontSize: '12px', color: T.hiCss, fontStyle: 'bold' }).setOrigin(0, 0.5);
     summary.setText(this.fitOneLine(summary, note.changes[0]?.text ?? '', summaryW));
     row.add(summary);
-    row.add(this.add.text(x + 6, 12, `${note.changes.length}줄`, { fontSize: '11px', color: '#9a8ab8' }).setOrigin(0, 0.5));
+    row.add(this.add.text(x + 6, 12, `바뀐 것 ${note.changes.length}개`, { fontSize: '10px', color: T.dimCss }).setOrigin(0, 0.5));
     row.add(this.chevron(cw / 2 - 20, 0, 7, open ? 90 : 0));
     this.makeTappable(row, cw, rh, () => this.toggleOlder(note));
     box.add(row);
@@ -252,8 +233,8 @@ export default class ReleaseNotesScene extends BaseScene {
       const body = this.add.container(0, 0);
       for (const ch of note.changes) y += this.addChangeLine(body, 14, y, cw - 26, ch.tag, ch.text, 0);
       y += 4;
-      body.addAt(this.add.graphics().fillStyle(0x140c26, 0.92).fillRoundedRect(0, rh + 2, cw, y - rh - 2, 12)
-        .lineStyle(1, 0x6a4a9a).strokeRoundedRect(0, rh + 2, cw, y - rh - 2, 12), 0);
+      body.addAt(this.add.graphics().fillStyle(0x0a0a0a, 0.95).fillRect(0, rh + 2, cw, y - rh - 2)
+        .lineStyle(1, T.fg, T.lineA).strokeRect(0.5, rh + 2.5, cw - 1, y - rh - 3), 0);
       box.add(body);
       h = y;
     }
@@ -273,19 +254,18 @@ export default class ReleaseNotesScene extends BaseScene {
 
   // ── 공통 조각 ─────────────────────────────────────────────────────────
 
-  /** 분류 칩 + 글. maxLines 가 0 이 아니면 그 줄 수로 자르고 '…'. 쓴 높이를 돌려준다 */
+  /** [분류] 꼬리표 + 글 (줄 위 흐린 점선). maxLines 가 0 이 아니면 그 줄 수로 자르고 '…'. 쓴 높이를 돌려준다 */
   private addChangeLine(box: Phaser.GameObjects.Container, x: number, y: number, maxW: number, tag: ReleaseTag, text: string, maxLines: number): number {
-    const [bg, fg] = CHIP[tag];
-    const chipLabel = this.add.text(0, 0, tag, { fontSize: '10px', color: fg, fontStyle: 'bold' }).setOrigin(0.5);
-    const chipW = chipLabel.width + 12;
-    const chipY = y + LINE_FONT * 0.65;
-    // 칩 판은 구운 그림 (utils/bakeShape) — 분류 5종이라 그림도 다섯 장. Graphics 면 줄마다 매 프레임 다시 그린다
-    box.add(addRoundRect(this, 'rn_chip', x, chipY - 9, chipW, 18, 9, { fill: bg }));
-    box.add(chipLabel.setPosition(x + chipW / 2, chipY));
+    const dash = this.add.graphics().lineStyle(1, T.fg, T.lineA);
+    for (let dx = 0; dx < maxW; dx += 6) dash.lineBetween(x + dx, y - 3, x + Math.min(dx + 3, maxW), y - 3);
+    box.add(dash);
+    const tagT = this.add.text(x, y + 1, `[${tag}]`, { fontSize: '11px', color: TAG_COLOR[tag], fontFamily: MONO });
+    box.add(tagT);
+    const tagW = Math.max(52, tagT.width + 8);
 
-    const tx = x + chipW + 6, tw = maxW - chipW - 6;
+    const tx = x + tagW, tw = maxW - tagW;
     const t = this.add.text(tx, y, '', {
-      fontSize: `${LINE_FONT}px`, color: '#ffffff', lineSpacing: 3, wordWrap: { width: tw, useAdvancedWrap: true },
+      fontSize: `${LINE_FONT}px`, color: '#dedad0', lineSpacing: 3, wordWrap: { width: tw, useAdvancedWrap: true },
     });
     let lines = t.getWrappedText(text);
     if (maxLines > 0 && lines.length > maxLines) {
@@ -294,7 +274,7 @@ export default class ReleaseNotesScene extends BaseScene {
     }
     t.setText(lines.join('\n'));
     box.add(t);
-    return Math.max(textContentHeight(t), 18) + 8;
+    return Math.max(textContentHeight(t), 18) + 10;
   }
 
   /**
@@ -336,7 +316,7 @@ export default class ReleaseNotesScene extends BaseScene {
       ctx.lineWidth = LW;
       ctx.lineJoin = 'bevel';
       ctx.lineCap = 'butt';
-      ctx.strokeStyle = cssColor(0xffd34d);
+      ctx.strokeStyle = cssColor(T.fg);
       ctx.stroke();
     });
     return this.add.image(x, y, key).setDisplaySize(bw, bh).setAngle(angle);

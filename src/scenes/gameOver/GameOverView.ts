@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { getCharacterDef, getGradeImgKey } from '../../utils/character';
-import { bakeButton, gradientText, wireButton } from '../../utils/buttonSkin';
+import { getCharacterDef } from '../../utils/character';
+import { wireButton } from '../../utils/buttonSkin';
+import { MONO, T, addTermPanel, termText } from '../../ui/terminal';
 
 /**
  * 게임오버 화면 (B안 — 2026-10-07 대표 채택). 그리기만 맡는다 — 점수 등록 · SKOR 정산 · 순위 조회는 GameScene 이 하고
@@ -9,10 +10,10 @@ import { bakeButton, gradientText, wireButton } from '../../utils/buttonSkin';
  * 구성 (위에서 아래로)
  *   위 65% = 플레이한 캐릭터 일러스트 (원본은 크롭 한 장으로 구운 뒤 놓는다) · GAME OVER 알약 · 캐릭터 칩
  *   점수(64px) · 최고 줄 / 신기록이면 색종이 + NEW RECORD 리본
- *   보라 시트에 칩 셋: 전체 순위 · 캐릭터 순위 · SKOR
+ *   흰 터미널 판에 칸 셋: 전체 순위 · 캐릭터 순위 · SKOR (12-01 「흰색으로 진행」 — 예전 보라 시트)
  *   특수똥 4종 개수 줄
  *   다시 하기(큰 버튼) + 메인 메뉴 — 신기록이든 아니든 같다
- *   신기록: 일러스트 위(y≈196)에 이니셜 기록판 (B안, 2026-10-08) + 등록 전까지 왼쪽 위 작은 '메뉴'.
+ *   신기록: 일러스트 위(y≈196)에 이니셜 기록판 (B안, 2026-10-08). 메뉴로 가는 길은 아래 「메인 메뉴」 하나(12-02).
  *           폰 키보드가 아래 절반을 가려도 보이는 자리라서 위로 올렸다
  *
  * 높이는 실기 720 기준 시안 좌표를 위·아래 끝에서 잰 거리로 옮겼다 (화면 높이가 달라도 아래 버튼이 바닥에 붙는다).
@@ -130,7 +131,8 @@ export class GameOverView {
     g: Phaser.GameObjects.Graphics;
     letters: Phaser.GameObjects.Text[];
     cursor: Phaser.GameObjects.Rectangle;
-    btnImg: Phaser.GameObjects.Image;
+    btnG: Phaser.GameObjects.Graphics;
+    btnLabel: Phaser.GameObjects.Text;
     btn: Phaser.GameObjects.Container;
     objs: Phaser.GameObjects.GameObject[];
     error: Phaser.GameObjects.Container | null;
@@ -138,8 +140,6 @@ export class GameOverView {
   /** 입력칸 위치를 다시 맞추는 리스너 (화면 크기 · 키보드로 visualViewport 가 바뀔 때) — 씬을 나갈 때 뗀다 */
   private relayout: (() => void) | null = null;
   private submitting = false;
-  /** 신기록 화면 왼쪽 위 '메뉴' — 등록을 마치면 없애고 아래 줄로 옮긴다 */
-  private topMenu: Phaser.GameObjects.Container | null = null;
   /** 씬이 끝났다 — 늦게 도착한 일러스트가 다음 판 화면에 그려지지 않게 */
   private dead = false;
   /** 일러스트 크롭을 띄운 이미지 — 텍스처를 지우기 **전에** 먼저 부순다 (destroy 참고) */
@@ -161,46 +161,39 @@ export class GameOverView {
   private build() {
     const { scene, W, H, cx, info } = this;
     // 게임 화면을 어둡게 누르고 아래 입력을 막는다
-    scene.add.rectangle(cx, H / 2, W, H, 0x0a0616, 0.85).setDepth(DEPTH).setInteractive();
+    scene.add.rectangle(cx, H / 2, W, H, 0x060606, 0.85).setDepth(DEPTH).setInteractive();
     this.buildArt();
 
-    // 위: GAME OVER 알약 · 캐릭터 칩
+    // 위: GAME OVER — 화면 폭 가득(양옆 16px) 빨간 테 칸, 글은 칸 폭에 맞춰 키운다(빨강 — 뜻이 있는 색).
+    // 대표 12-02 「치비 플레이는 빼고 GAME OVER 를 더 크게 · 가운데로」 → 「가로 꽉차게」
     const pillG = scene.add.graphics().setDepth(DEPTH + 2);
-    pillG.fillStyle(0x0a0616, 0.82).fillRoundedRect(13, 13, 210, 42, 21);
-    pillG.lineStyle(2, 0xff3b2f).strokeRoundedRect(13, 13, 210, 42, 21);
-    const title = scene.add.text(118, 34, 'GAME OVER', {
-      fontSize: '24px', fontStyle: 'bold', stroke: '#1a0404', strokeThickness: 8,
-    }).setOrigin(0.5).setDepth(DEPTH + 3);
-    gradientText(title, [[0, '#ffb3a8'], [0.45, '#ff3b2f'], [1, '#9a0a0a']]);
+    const bw = W - 32, FONT = 80;
+    const goT = scene.add.text(cx, 0, 'GAME OVER', { fontSize: `${FONT}px`, fontStyle: 'bold', color: T.red, fontFamily: MONO })
+      .setOrigin(0.5).setDepth(DEPTH + 3).setLetterSpacing(4).setShadow(0, 0, 'rgba(255,90,74,0.65)', 14, false, true);
+    const k = Math.min(1, (bw - 36) / goT.width);
+    goT.setScale(k);
+    const bh = Math.round(FONT * k + 24), goY = 14 + bh / 2;
+    goT.setY(goY);
+    pillG.fillStyle(0x060606, 0.72).fillRect(cx - bw / 2, goY - bh / 2, bw, bh);
+    pillG.lineStyle(1.5, 0xff5a4a).strokeRect(cx - bw / 2 + 0.75, goY - bh / 2 + 0.75, bw - 1.5, bh - 1.5);
 
     const def = getCharacterDef(info.charId);
-    const chipW = 140, chipX = W - 12 - chipW;
-    pillG.fillStyle(0x0a0616, 0.78).fillRoundedRect(chipX, 16, chipW, 36, 18);
-    pillG.lineStyle(1.5, Phaser.Display.Color.HexStringToColor(def.gradeColor).color).strokeRoundedRect(chipX, 16, chipW, 36, 18);
-    const gradeKey = getGradeImgKey(def.grade);
-    if (gradeKey && scene.textures.exists(gradeKey)) {
-      scene.add.image(chipX + 22, 34, gradeKey).setDisplaySize(24, 24).setDepth(DEPTH + 3);
-    }
-    scene.add.text(chipX + 40, 34, `${def.name} 플레이`, {
-      fontSize: '14px', color: '#ffffff', fontStyle: 'bold',
-    }).setOrigin(0, 0.5).setDepth(DEPTH + 3);
 
-    // 신기록 — 색종이 + 리본 (빛살 없음)
+    // 신기록 — 색종이 + NEW RECORD 반전 칸 (빛살 없음)
     if (info.isNewRecord) {
       this.confetti();
-      this.ribbon(cx, H - 420, 230);
+      this.ribbon(cx, H - 420, 200);
     }
 
     // 점수 + 최고 줄
-    const score = scene.add.text(cx, H - 358, info.score.toLocaleString(), {
-      fontSize: '64px', fontStyle: 'bold', stroke: '#140a24', strokeThickness: 12,
-    }).setOrigin(0.5).setDepth(DEPTH + 3);
-    gradientText(score, [[0, '#ffffff'], [0.6, '#ffe08a'], [1, '#ffb01a']]);
+    scene.add.text(cx, H - 358, info.score.toLocaleString(), {
+      fontSize: '64px', fontStyle: 'bold', color: T.hiCss, fontFamily: MONO,
+    }).setOrigin(0.5).setDepth(DEPTH + 3).setShadow(0, 0, 'rgba(232,228,214,0.5)', 14, false, true);
     scene.add.text(cx, H - 312, this.bestLine(def.name), {
-      fontSize: info.isNewRecord ? '13px' : '14px', color: '#ffe9a8', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
+      fontSize: info.isNewRecord ? '13px' : '14px', color: T.hiCss, fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5).setDepth(DEPTH + 3);
 
-    // 보라 시트 + 칩 셋
+    // 흰 터미널 판 + 칸 셋
     this.sheet(def.name);
     this.specials(H - 158);
 
@@ -209,8 +202,6 @@ export class GameOverView {
     this.menuButton(cx, H - 28, 180, 38, '메인 메뉴', 18);
     if (info.isNewRecord) {
       this.buildRecordBoard();
-      // 왼쪽 위 작은 '메뉴' — 등록 전까지만. 등록하면 아래 메인 메뉴 하나로 (showRegistered)
-      this.topMenu = this.menuButton(44, 84, 64, 30, '메뉴', 13);
     }
   }
 
@@ -281,8 +272,8 @@ export class GameOverView {
     ctx.drawImage(src, (iw - sw) / 2, (ih - sh) * 0.12, sw, sh, 0, 0, W, h);
     // 아래 55% 부터 어둠으로 풀린다 (점수가 얹히는 자리)
     const g = ctx.createLinearGradient(0, h * 0.45, 0, h * 0.95);
-    g.addColorStop(0, 'rgba(10,6,22,0)');
-    g.addColorStop(1, 'rgba(10,6,22,1)');
+    g.addColorStop(0, 'rgba(6,6,6,0)');
+    g.addColorStop(1, 'rgba(6,6,6,1)');
     ctx.fillStyle = g;
     ctx.fillRect(0, h * 0.45, W, h * 0.55 + 1);
     tex.refresh();
@@ -304,54 +295,39 @@ export class GameOverView {
     }
   }
 
-  /** NEW RECORD 리본 — 양끝 꼬리 + 금 판 */
+  /** NEW RECORD — 반전(흰 바탕 · 검은 글자) 칸 */
   private ribbon(x: number, y: number, w: number) {
     const { scene } = this;
-    const h = 34;
-    const tails = scene.add.graphics().setDepth(DEPTH + 2);
-    for (const sgn of [-1, 1]) {
-      const tx = x + sgn * (w / 2 - 6);
-      const pts = [
-        new Phaser.Math.Vector2(tx, y - h / 2 + 8), new Phaser.Math.Vector2(tx + sgn * 30, y - h / 2 + 8),
-        new Phaser.Math.Vector2(tx + sgn * 20, y + 4), new Phaser.Math.Vector2(tx + sgn * 30, y + h / 2 + 8),
-        new Phaser.Math.Vector2(tx, y + h / 2 + 8),
-      ];
-      tails.fillStyle(0xc98a22).fillPoints(pts, true);
-      tails.lineStyle(1.5, 0x7a4a00).strokePoints(pts, true);
-    }
-    const skin = bakeButton(scene, `go_ribbon_${w}`, {
-      w, h, radius: 8, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 3, lip: '#a8650a', lipH: 4, gloss: 0,
-      glow: 'rgba(255,200,80,0.7)',
-    });
-    scene.add.image(x, y, skin.key).setOrigin(0.5, skin.originY).setDepth(DEPTH + 3);
-    const label = scene.add.text(x, y - 1, 'NEW RECORD', {
-      fontSize: '22px', color: '#5b2e0e', fontStyle: 'bold', stroke: '#ffffff', strokeThickness: 4,
+    const h = 32;
+    const plate = addTermPanel(scene, x - w / 2, y - h / 2, w, h, { border: 'strong', fill: 'solid', titleH: h }).setDepth(DEPTH + 3);
+    const label = scene.add.text(x, y, 'NEW RECORD', {
+      fontSize: '20px', color: T.bgCss, fontStyle: 'bold', fontFamily: MONO,
     }).setOrigin(0.5).setDepth(DEPTH + 4);
-    // 리본만 살짝 커졌다 돌아온다 — 신기록 강조
+    // 살짝 커졌다 돌아온다 — 신기록 강조
     label.setScale(0.6);
+    plate.setAlpha(0);
     scene.tweens.add({ targets: label, scale: 1, duration: 420, ease: 'Back.easeOut' });
+    scene.tweens.add({ targets: plate, alpha: 1, duration: 200 });
   }
 
-  /** 보라 시트 + 칩 셋 — 전체 순위 · 캐릭터 순위 · SKOR. 값은 처음엔 '…', 결과가 오면 갈아 끼운다 */
+  /** 흰 터미널 판 + 칸 셋 — 전체 순위 · 캐릭터 순위 · SKOR. 값은 처음엔 '…', 결과가 오면 갈아 끼운다 */
   private sheet(charName: string) {
     const { scene, W, H } = this;
     const top = H - 288, bottom = H - 172;
+    addTermPanel(scene, 20, top, W - 40, bottom - top, { border: 'strong', fill: 'solid' }).setDepth(DEPTH + 2).setAlpha(0.92);
     const g = scene.add.graphics().setDepth(DEPTH + 2);
-    g.fillStyle(0x140c28, 0.92).fillRoundedRect(14, top, W - 28, bottom - top, 18);
-    g.lineStyle(2, 0x6a3cff).strokeRoundedRect(14, top, W - 28, bottom - top, 18);
-    const cw = (W - 28 - 16) / 3;
+    const cw = (W - 40) / 3;
+    // 칸 사이 점선
+    g.lineStyle(1, T.fg, T.lineA);
+    for (let i = 1; i < 3; i++) for (let yy = top + 8; yy < bottom - 8; yy += 6) g.lineBetween(20 + i * cw, yy, 20 + i * cw, Math.min(yy + 3, bottom - 8));
     const labels = ['전체 순위', `${charName} 순위`, 'SKOR'];
     labels.forEach((label, i) => {
-      const x0 = 22 + i * (cw + 8), xm = x0 + (cw - 8) / 2;
-      g.fillStyle(0xffffff, 0.07).fillRoundedRect(x0, top + 10, cw - 8, bottom - top - 20, 12);
-      scene.add.text(xm, top + 28, label, { fontSize: '12px', color: '#b9a3d6', fontStyle: 'bold' })
-        .setOrigin(0.5).setDepth(DEPTH + 3);
-      const value = scene.add.text(xm, top + 60, '…', {
-        fontSize: '28px', fontStyle: 'bold', stroke: '#140a24', strokeThickness: 6,
+      const xm = 20 + i * cw + cw / 2;
+      termText(scene, xm, top + 26, label, { size: 12, color: T.dimCss }).setOrigin(0.5).setDepth(DEPTH + 3);
+      const value = scene.add.text(xm, top + 58, '…', {
+        fontSize: '24px', fontStyle: 'bold', color: T.hiCss, fontFamily: MONO,
       }).setOrigin(0.5).setDepth(DEPTH + 3);
-      gradientText(value, i < 2 ? [[0, '#ffffff'], [1, '#ffe08a']] : [[0, '#fff3a8'], [1, '#ffb81a']]);
-      const sub = scene.add.text(xm, top + 90, '', { fontSize: '12px', color: '#c9c9d6', fontStyle: 'bold' })
-        .setOrigin(0.5).setDepth(DEPTH + 3);
+      const sub = termText(scene, xm, top + 90, '', { size: 12, color: T.dimCss }).setOrigin(0.5).setDepth(DEPTH + 3);
       this.chips.push({ value, sub });
     });
     // 캐릭터 순위는 EXTREME 에만 있다
@@ -368,32 +344,26 @@ export class GameOverView {
     SPECIALS.forEach(([k, key], i) => {
       const x = x0 + i * gap;
       if (scene.textures.exists(key)) scene.add.image(x, y, key).setDisplaySize(20, 20).setDepth(DEPTH + 3);
-      scene.add.text(x + 12, y + 4, `×${this.info.collected[k]}`, {
-        fontSize: '12px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3,
+      scene.add.text(x + 14, y + 2, `×${this.info.collected[k]}`, {
+        fontSize: '13px', color: T.hiCss, fontFamily: MONO, stroke: '#000000', strokeThickness: 3,
       }).setOrigin(0, 0.5).setDepth(DEPTH + 3);
     });
   }
 
   // ── 버튼 ────────────────────────────────────────────────────────────
 
-  /** 다시 하기 — 초록 판 + (PC) Space 키캡. 스페이스 재시작은 GameScene 이 그대로 받는다 */
+  /** 다시 하기 — 반전 큰 단추 + (PC) Space 키캡. 스페이스 재시작은 GameScene 이 그대로 받는다 */
   private retryButton(y: number, w: number, h: number) {
     const { scene, cx } = this;
     const box = scene.add.container(cx, y).setDepth(DEPTH + 5);
-    const skin = bakeButton(scene, `go_retry_${w}x${h}`, {
-      w, h, radius: 22, top: '#8dff7a', bottom: '#16a83a', border: '#0a3a14', borderW: 3, lip: '#0d6a24', lipH: 7, gloss: 0,
-      glow: 'rgba(120,255,120,0.6)',
-    });
-    box.add(scene.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-    box.add(scene.add.text(this.info.desktop ? -30 : 0, -2, '다시 하기', {
-      fontSize: h > 70 ? '32px' : '28px', color: '#ffffff', fontStyle: 'bold', stroke: '#0a3a14', strokeThickness: 8,
+    box.add(addTermPanel(scene, -w / 2, -h / 2, w, h, { border: 'strong', fill: 'solid', titleH: h }));
+    box.add(scene.add.text(this.info.desktop ? -34 : 0, 0, '다시 하기', {
+      fontSize: h > 70 ? '32px' : '28px', color: T.bgCss, fontStyle: 'bold',
     }).setOrigin(0.5));
     if (this.info.desktop) {
-      const kx = w / 2 - 62;
-      const key = scene.add.graphics();
-      key.fillStyle(0xffffff, 0.92).fillRoundedRect(kx - 37, -15, 74, 30, 15);
-      key.lineStyle(2, 0x0a3a14).strokeRoundedRect(kx - 37, -15, 74, 30, 15);
-      box.add([key, scene.add.text(kx, 0, 'Space', { fontSize: '15px', color: '#0a3a14', fontStyle: 'bold' }).setOrigin(0.5)]);
+      const kx = w / 2 - 66;
+      const key = scene.add.graphics().lineStyle(1.5, T.bg).strokeRect(kx - 34, -14, 68, 28);
+      box.add([key, scene.add.text(kx, 0, 'Space', { fontSize: '14px', color: T.bgCss, fontFamily: MONO }).setOrigin(0.5)]);
     }
     wireButton(scene, box, w, h, () => this.handlers.onRetry());
   }
@@ -401,12 +371,8 @@ export class GameOverView {
   private menuButton(x: number, y: number, w: number, h: number, label: string, px: number): Phaser.GameObjects.Container {
     const { scene } = this;
     const box = scene.add.container(x, y).setDepth(DEPTH + 5);
-    const skin = bakeButton(scene, `go_menu_${w}x${h}`, {
-      w, h, radius: Math.min(16, h / 2), top: '#f4f7fb', bottom: '#b8c2cf', border: '#2a3340', borderW: 2.5,
-      lip: '#7a8594', lipH: 4, gloss: 0,
-    });
-    box.add(scene.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-    box.add(scene.add.text(0, 0, label, { fontSize: `${px}px`, color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
+    box.add(addTermPanel(scene, -w / 2, -h / 2, w, h, { border: 'strong', fill: 'solid' }).setAlpha(0.9));
+    box.add(scene.add.text(0, 0, label, { fontSize: `${px}px`, color: T.hiCss, fontStyle: 'bold' }).setOrigin(0.5));
     wireButton(scene, box, w, h, () => this.handlers.onMenu());
     return box;
   }
@@ -425,55 +391,59 @@ export class GameOverView {
     const y = Math.min(BOARD.y, H - 420 - 72);
     const g = scene.add.graphics().setDepth(DEPTH + 6);
     const label = scene.add.text(cx, y - 32, 'NEW RECORD · 이니셜', {
-      fontSize: '13px', color: '#ffe08a', fontStyle: 'bold',
+      fontSize: '12px', color: T.dimCss, fontFamily: MONO,
     }).setOrigin(0.5).setDepth(DEPTH + 7);
     const letters = BOARD.slots.map(dx => scene.add.text(cx + dx, y + 2, '', {
-      fontSize: '36px', color: '#ffffff', fontStyle: 'bold', stroke: '#140a24', strokeThickness: 6,
+      fontSize: '36px', color: T.hiCss, fontStyle: 'bold', fontFamily: MONO,
     }).setOrigin(0.5).setDepth(DEPTH + 7));
     // 커서 — 다음 칸에서 깜빡인다
-    const cursor = scene.add.rectangle(0, y + 2, 3, 30, 0xffd34d).setDepth(DEPTH + 7);
+    const cursor = scene.add.rectangle(0, y + 2, 3, 30, T.fg).setDepth(DEPTH + 7);
     scene.tweens.add({ targets: cursor, alpha: 0, duration: 450, yoyo: true, repeat: -1, ease: 'Stepped' });
 
     const btn = scene.add.container(cx + BOARD.btnX, y + 2).setDepth(DEPTH + 7);
-    const btnImg = scene.add.image(0, 0, this.registerSkin(false)).setOrigin(0.5, 0.5);
-    btn.add([btnImg, scene.add.text(0, -1, '등록', {
-      fontSize: '19px', color: '#ffffff', fontStyle: 'bold', stroke: '#1a1a24', strokeThickness: 5,
-    }).setOrigin(0.5)]);
+    const btnG = scene.add.graphics();
+    const btnLabel = scene.add.text(0, 0, '등록', { fontSize: '19px', color: T.hiCss, fontStyle: 'bold' }).setOrigin(0.5);
+    btn.add([btnG, btnLabel]);
     wireButton(scene, btn, BOARD.btnW, BOARD.btnH, () => this.trySubmit(), true);
 
-    this.board = { y, g, letters, cursor, btnImg, btn, objs: [label, ...letters, cursor, btn], error: null };
+    this.board = { y, g, letters, cursor, btnG, btnLabel, btn, objs: [label, ...letters, cursor, btn], error: null };
     this.createInput();
     this.renderBoard();
   }
 
-  /** 등록 버튼 판 — 회색(아직) / 초록(3자 다 채움). bakeButton 은 키로 캐시한다 */
-  private registerSkin(ready: boolean): string {
-    const { scene } = this;
-    const skin = bakeButton(scene, ready ? 'go_reg_on' : 'go_reg_off', ready
-      ? { w: BOARD.btnW, h: BOARD.btnH, radius: 14, top: '#7dff9a', bottom: '#1fae4a', border: '#0a3a18', borderW: 3, lip: '#0f6a2c', lipH: 5, gloss: 0 }
-      : { w: BOARD.btnW, h: BOARD.btnH, radius: 14, top: '#9aa0b0', bottom: '#5c6272', border: '#1a1a24', borderW: 3, lip: '#3a3e4a', lipH: 5, gloss: 0 });
-    return skin.key;
+  /** 기록판 바탕 — 검은 칸 + 흰 테(오류면 빨강) */
+  private drawBoardFrame(g: Phaser.GameObjects.Graphics, border: number) {
+    const { cx } = this;
+    const b = this.board;
+    if (!b) return;
+    const left = cx - BOARD.w / 2, top = b.y - BOARD.h / 2;
+    g.clear();
+    g.fillStyle(0x060606, 0.9).fillRect(left, top, BOARD.w, BOARD.h);
+    g.fillStyle(0x000000, 0.18);
+    for (let yy = top + 2; yy < top + BOARD.h; yy += 3) g.fillRect(left, yy, BOARD.w, 1);
+    g.lineStyle(1, border).strokeRect(left + 0.5, top + 0.5, BOARD.w - 1, BOARD.h - 1);
   }
 
-  /** 상태대로 판을 다시 그린다 — 입력 중(다음 칸 금색 + 커서) / 다 채움(밑줄 전부 금색 + 등록 초록) / 오류(테두리·밑줄 빨강) */
+  /** 상태대로 판을 다시 그린다 — 입력 중(다음 칸 밑줄 + 커서) / 다 채움(밑줄 전부 + 등록 반전) / 오류(테두리·밑줄 빨강) */
   private renderBoard() {
     const b = this.board;
     if (!b) return;
     const { cx } = this;
     const v = this.input?.value ?? '';
     const err = !!b.error, full = v.length === 3;
-    const left = cx - BOARD.w / 2, top = b.y - BOARD.h / 2;
-    b.g.clear();
-    b.g.fillStyle(0x000000, 0.35).fillRoundedRect(left + 2, top + 5, BOARD.w, BOARD.h, 18);
-    b.g.fillGradientStyle(0x3a1a78, 0x3a1a78, 0x150a30, 0x150a30, 1).fillRoundedRect(left, top, BOARD.w, BOARD.h, 18);
-    b.g.lineStyle(3, err ? 0xff4a4a : 0xffd34d).strokeRoundedRect(left, top, BOARD.w, BOARD.h, 18);
+    this.drawBoardFrame(b.g, err ? 0xff4a4a : T.fg);
     BOARD.slots.forEach((dx, i) => {
       b.letters[i].setText(v[i] ?? '');
-      const color = err ? 0xff4a4a : full || i === v.length ? 0xffd34d : 0x6a5a8a;
-      b.g.fillStyle(color).fillRoundedRect(cx + dx - 18, b.y + 27, 36, 5, 2.5);
+      const on = full || i === v.length;
+      b.g.fillStyle(err ? 0xff4a4a : T.fg, err || on ? 1 : 0.3).fillRect(cx + dx - 18, b.y + 27, 36, 3);
     });
     b.cursor.setVisible(!full && !this.submitting).setX(cx + BOARD.slots[Math.min(v.length, 2)]);
-    b.btnImg.setTexture(this.registerSkin(full && !err));
+    // 등록 — 다 채우면 반전(흰 바탕), 아니면 흰 테
+    const ready = full && !err, bw = BOARD.btnW, bh = BOARD.btnH - 12;
+    b.btnG.clear();
+    if (ready) b.btnG.fillStyle(T.fg, 1).fillRect(-bw / 2, -bh / 2, bw, bh);
+    else b.btnG.fillStyle(0x060606, 1).fillRect(-bw / 2, -bh / 2, bw, bh).lineStyle(1, T.fg, 0.5).strokeRect(-bw / 2 + 0.5, -bh / 2 + 0.5, bw - 1, bh - 1);
+    b.btnLabel.setColor(ready ? T.bgCss : T.dimCss);
   }
 
   /** 투명 input — 판의 글자 칸 위(등록 버튼은 비킨다). 위치는 화면 크기 · visualViewport 가 바뀔 때마다 다시 맞춘다 */
@@ -529,8 +499,8 @@ export class GameOverView {
     const { scene, cx } = this;
     const y = b.y + BOARD.h / 2 + 16, w = 210, h = 24;
     const g = scene.add.graphics();
-    g.fillStyle(0x3a0a12, 0.95).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    g.lineStyle(1.5, 0xff4a4a).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    g.fillStyle(0x060606, 0.95).fillRect(-w / 2, -h / 2, w, h);
+    g.lineStyle(1, 0xff4a4a).strokeRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1);
     b.error = scene.add.container(cx, y, [g, scene.add.text(0, 0, '영어 대문자 3자로 입력해 주세요', {
       fontSize: '12px', color: '#ffffff', fontStyle: 'bold',
     }).setOrigin(0.5)]).setDepth(DEPTH + 7);
@@ -562,7 +532,7 @@ export class GameOverView {
     this.submitting = true;
     this.input.blur();
     this.removeInput();
-    this.boardMessage('랭킹 등록 중…', '#ffe08a', 0xffd34d);
+    this.boardMessage('랭킹 등록 중…', T.hiCss, T.fg);
     this.handlers.onSubmitInitials(initials);
   }
 
@@ -575,23 +545,17 @@ export class GameOverView {
     // 걸린 트윈을 먼저 끊고 부순다 — 커서 깜빡임은 무한 반복이라, 오브젝트만 부수면 씬이 끝날 때까지 트윈이 남는다
     b.objs.slice(1).forEach(o => { scene.tweens.killTweensOf(o); o.destroy(); });
     b.objs = [b.objs[0]];
-    const left = cx - BOARD.w / 2, top = b.y - BOARD.h / 2;
-    b.g.clear();
-    b.g.fillStyle(0x000000, 0.35).fillRoundedRect(left + 2, top + 5, BOARD.w, BOARD.h, 18);
-    b.g.fillGradientStyle(0x3a1a78, 0x3a1a78, 0x150a30, 0x150a30, 1).fillRoundedRect(left, top, BOARD.w, BOARD.h, 18);
-    b.g.lineStyle(3, border).strokeRoundedRect(left, top, BOARD.w, BOARD.h, 18);
+    this.drawBoardFrame(b.g, border);
     b.objs.push(scene.add.text(cx, b.y + 8, text, {
-      fontSize: '22px', color, fontStyle: 'bold', stroke: '#140a24', strokeThickness: 5,
+      fontSize: '20px', color, fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(DEPTH + 7));
   }
 
   /**
-   * 등록 결과 — 기록판 안에 'DUK · 전체 N위 등록' (실패면 빨강). 왼쪽 위 '메뉴' 는 없앤다 —
+   * 등록 결과 — 기록판 안에 'DUK · 전체 N위 등록' (실패면 빨강). (12-02 왼쪽 위 '메뉴'는 뺐다) —
    * 아래 메인 메뉴가 처음부터 있으니 등록 뒤엔 그것 하나로 (일반 화면과 같은 동선)
    */
   showRegistered(text: string, ok: boolean) {
-    this.topMenu?.destroy();
-    this.topMenu = null;
     this.boardMessage(text, ok ? '#7dff9a' : '#ff6a5a', ok ? 0x3ddb7a : 0xff4a4a);
   }
 
@@ -602,7 +566,7 @@ export class GameOverView {
     const chip = this.chips[kind === 'all' ? 0 : 1];
     if (!chip || !chip.value.active) return;
     chip.value.setText(typeof after === 'number' ? `${after}위` : '-');
-    let sub = note ?? '', color = '#c9c9d6';
+    let sub = note ?? '', color: string = T.dimCss;
     if (!note) {
       if (after === null) sub = '기록 없음';
       else if (typeof after === 'number') {

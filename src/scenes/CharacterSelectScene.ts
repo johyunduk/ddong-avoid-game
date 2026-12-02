@@ -30,8 +30,9 @@ import {
 } from '../config/awakening';
 import BaseScene from './BaseScene';
 import { textContentHeight, textContentWidth } from '../utils/textSafety';
-import { bakeButton, clipToViewport, gradientText, hitRect, MIN_TOUCH, setTouchInteractive, wireButton, type ButtonSkin } from '../utils/buttonSkin';
-import { addRoundRect, bakeRoundRect, bakeShape, cssColor } from '../utils/bakeShape';
+import { bakeButton, clipToViewport, hitRect, MIN_TOUCH, setTouchInteractive, wireButton } from '../utils/buttonSkin';
+import { T, addTermPanel, termButton, termGrade, termText } from '../ui/terminal';
+import { bakeRoundRect, bakeShape, cssColor } from '../utils/bakeShape';
 
 /**
  * 수집 화면 — 배치 두 가지를 COLLECTION_LAYOUT 하나로 고른다 (docs/ui-collection.md).
@@ -62,24 +63,20 @@ const GRADE_FRAME: Record<string, [string, string]> = {
   R: ['#8ef0c0', '#1f9a64'],
 };
 const OTHER_FRAME: [string, string] = ['#b8b8c8', '#5a5a6a'];
-/** 등급별 바깥 발광 (A안 카드·배너) */
-const GRADE_GLOW: Record<string, string> = {
-  UR: 'rgba(255,190,60,0.85)', SR: 'rgba(130,110,255,0.75)', R: 'rgba(70,220,150,0.7)',
-};
 const LOCK_FRAME: [string, string] = ['#3a3a48', '#22222c'];
-const BG_DARK = 0x0a0a16;
+const BG_DARK = 0x0f0f0f;   // 흰 터미널 바탕(12-01)
 
+/** 흰 터미널 카드 — 머리줄(도감 번호) · 아래(이름 · 등급 · 막대) 높이 */
+const CARD_HEAD = 18, CARD_FOOT = 40;
 const CHIP_COLS = 5;
+/** 도감 번호 — 캐릭터 정의 순서(치비 = No.01) */
+const dexNo = (def: CharacterDef): string => `No.${String(CHARACTERS.indexOf(def) + 1).padStart(2, '0')}`;
 const CHIP_GAP_Y = 10;
 const WP_COLS = 2;
 const WP_GAP = 12;
 
 // 각성 단계 (별 개수)
 const STAR_COUNT = 5;
-/** A안 카드 아래 각성 점 — 점 사이 · 반지름, 구운 그림 크기 (점 5개 + 테) */
-const CORE_GAP = 8;
-const CORE_R = 2.6;
-const CORE_W = 40, CORE_H = 8;
 
 /** 한 줄 설명 — 기본 효과 앞부분 (굵게 표시용 ** 는 뺀다) */
 function shortLine(s: string, max = 44): string {
@@ -105,7 +102,7 @@ const DETAIL_TAB_LABEL: Record<DetailTab, string> = { ability: '능력', awaken:
  * 둥근 모서리 틈이 비지 않게, nameDy = 시트 위 이름 줄, tabH = 탭 줄 높이, buttonArea = 아래 버튼 칸 (내용 창은 그 위까지),
  * fullMs = 그림만 크게 보기로 넘어가는 시간 (그림 칸을 누르면 시트를 걷고 그림이 화면을 꽉 채운다 · 다시 누르면 돌아온다)
  */
-const DETAIL = { mediaRatio: 0.55, sheetOverlap: 20, nameDy: 26, tabH: 44, buttonArea: 76, sheetColor: 0x140a2a, fullMs: 220 } as const;
+const DETAIL = { mediaRatio: 0.55, sheetOverlap: 20, nameDy: 26, tabH: 44, buttonArea: 76, sheetColor: 0x0f0f0f, fullMs: 220 } as const;
 
 export default class CharacterSelectScene extends BaseScene {
   private returnScene: string = 'ModeSelectScene';
@@ -117,7 +114,7 @@ export default class CharacterSelectScene extends BaseScene {
   private activeTab: 'character' | 'wallpaper' = 'character';
   private ownedWpIds: string[] = [];
   private selectedWpId: string | null = null;
-  private tabHi!: Phaser.GameObjects.Image;
+  private tabHi!: Phaser.GameObjects.Rectangle;
   private tabLabels: Phaser.GameObjects.Text[] = [];
   private tabX: number[] = [];
 
@@ -126,7 +123,7 @@ export default class CharacterSelectScene extends BaseScene {
   private focusedWpId = '';
   private showcase!: Phaser.GameObjects.Container;
   private sh = 400;                 // 쇼케이스(A: 배너) 아래 끝
-  private bannerTop = 98;           // A안 배너 위 끝
+  private bannerTop = 80;           // A안 배너 위 끝
   private bannerMaskG: Phaser.GameObjects.Graphics | null = null;
   private gradeFilter: GradeFilter = 'all';
   private filterBox!: Phaser.GameObjects.Container;
@@ -140,6 +137,10 @@ export default class CharacterSelectScene extends BaseScene {
   private gridTop = 0;
   private gridBottom = 0;
   private scrollOffset = 0;
+  /** 보이는 칸 밖의 미보유 · 잠김 그림 굽기 — 한 번에 2장씩(bakeInto) */
+  private bakeQueue: (() => void)[] = [];
+  /** 굽기 한 걸음 — 씬 UPDATE 에 걸려 있는 동안만 있다 */
+  private bakeStep?: () => void;
   /** 격자 창 (화면 좌표) — 칸이 이 밖에서는 눌리지 않는다 */
   private gridViewport = new Phaser.Geom.Rectangle();
   private maxScrollOffset = 0;
@@ -243,6 +244,7 @@ export default class CharacterSelectScene extends BaseScene {
     const wps = WALLPAPERS.filter(w => AVAILABLE_WP_SET.has(w.id));
     this.focusedWpId = this.selectedWpId ?? wps[0]?.id ?? '';
     this.scrollOffset = 0;
+    this.stopBakes();
     this.gradeFilter = 'all';
     this.bannerMaskG = null;
     this.hasDragged = false;
@@ -300,7 +302,7 @@ export default class CharacterSelectScene extends BaseScene {
 
     // C: 쇼케이스는 화면 위 절반 (작은 화면에서도 300 이상) / A: 탭 아래 배너 (130~160)
     // 격자는 그 아래 진행 줄 다음 ~ 돌아가기 버튼 위
-    this.bannerTop = 98;
+    this.bannerTop = 80;
     this.sh = COLLECTION_LAYOUT === 'A'
       ? this.bannerTop + Math.round(Phaser.Math.Clamp(H * 0.18, 130, 160))
       : Math.round(Phaser.Math.Clamp(H * 0.5, 300, 460));
@@ -312,20 +314,19 @@ export default class CharacterSelectScene extends BaseScene {
     this.add.rectangle(cx, H / 2, W, H, BG_DARK).setDepth(-10);
     if (COLLECTION_LAYOUT === 'A' && this.textures.exists('background2')) {
       // A안 바탕 — 메인 화면 배경을 어둡게 (카드가 떠 보이게)
-      this.add.image(cx, H, 'background2').setOrigin(0.5, 1).setScale(Math.max(W / 720, H / 1080)).setTint(0x3a3a58).setDepth(-9);
+      this.add.image(cx, H, 'background2').setOrigin(0.5, 1).setScale(Math.max(W / 720, H / 1080)).setTint(0x1e1e1e).setDepth(-9);
     }
     this.showcase = this.add.container(0, 0).setDepth(1);
     this.filterBox = this.add.container(0, 0).setDepth(6);
 
     // 헤더 — C안은 쇼케이스 위라 위쪽을 어둡게 깐다 (글자가 일러스트에 묻히지 않게)
     if (COLLECTION_LAYOUT === 'C') this.add.image(cx, 0, this.bakeFade('cs_topfade', W, 110, 0.8, 0)).setOrigin(0.5, 0).setDepth(9);
-    this.add.text(cx, 30, '수집', {
-      fontSize: '24px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(10);
-    this.createTabs(cx, 68);
+    // 머리 — 흰 터미널(대표 12-01 「흰색으로 진행」, A 카드형): 「수집」 · 오른쪽 탭. 명령 줄 · 경로 같은 리눅스 말은 뺐다(대표 12-01 「줄여 줘」)
+    termText(this, 16, 40, '수집', { size: 28, bold: true, color: T.hiCss, glow: true }).setOrigin(0, 0.5).setDepth(10);
+    this.createTabs(W - 16 - 100, 40);
 
     this.countText = this.add.text(16, this.sh + FILTER_ROW_DY, '', {
-      fontSize: '13px', color: '#ffd34d', fontStyle: 'bold',
+      fontSize: '13px', color: T.fgCss, fontStyle: 'bold',
     }).setOrigin(0, 0.5).setDepth(5);
 
     // ── 스크롤 격자 ─────────────────────────────────────────────────────
@@ -387,6 +388,7 @@ export default class CharacterSelectScene extends BaseScene {
 
     // maskGfx는 display list 외부에 있으므로 씬 종료 시 직접 정리
     this.events.once('shutdown', () => {
+      this.stopBakes();   // 남은 굽기 걸이 — 씬 이벤트는 다음 실행까지 남는다
       this.hideCharacterDetail();   // 영상 텍스처(UUID 키) · 시트 마스크까지
       this.maskGfx.destroy();
       this.bannerMaskG?.destroy();
@@ -414,7 +416,7 @@ export default class CharacterSelectScene extends BaseScene {
   // ── 공용 그림 굽기 ──────────────────────────────────────────────────────
 
   /** 세로 그라데이션 (검정 알파 a0 → a1) — 한 번 굽는다 */
-  private bakeFade(key: string, w: number, h: number, a0: number, a1: number, color = '10,10,22'): string {
+  private bakeFade(key: string, w: number, h: number, a0: number, a1: number, color = '15,15,15'): string {
     if (this.textures.exists(key)) return key;
     const tex = this.textures.createCanvas(key, Math.ceil(w), Math.ceil(h));
     if (!tex) return key;
@@ -426,6 +428,104 @@ export default class CharacterSelectScene extends BaseScene {
     ctx.fillRect(0, 0, w, h);
     tex.refresh();
     return key;
+  }
+
+  /** 그림을 w×h 칸에 덮어 채우게 잘라 2배로 굽는다 (세로 초점 focusY) — 흰 터미널 카드 · 배너 */
+  private bakeCover(srcKey: string, key: string, w: number, h: number, focusY = 0.5): string | null {
+    if (this.textures.exists(key)) return key;
+    if (!this.textures.exists(srcKey)) return null;
+    const src = this.textures.get(srcKey).getSourceImage() as HTMLImageElement;
+    const R = 2;
+    const tex = this.textures.createCanvas(key, Math.round(w * R), Math.round(h * R));
+    if (!tex) return null;
+    const ctx = tex.getContext();
+    const sc = Math.max(w / src.width, h / src.height);
+    const sw = w / sc, sh = h / sc;
+    ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) * focusY, sw, sh, 0, 0, w * R, h * R);
+    tex.refresh();
+    return key;
+  }
+
+  /**
+   * 없는 캐릭터 · 잠긴 배경화면 그림 — 흑백 · 어둡게 + 잔 픽셀(대표 12-02 「A, B 중간」: 누군지 알아볼 만큼, 터미널 결은 남게).
+   * w×h 칸을 덮어 채우게 잘라(세로 초점 focusY) 한 칸 block px 짜리 픽셀로 줄이고, 키울 때 뭉개지지 않게 NEAREST.
+   * 작은 캔버스 하나라 getImageData 가 싸다 (그림은 같은 출처). 캐릭터 탭 · 배경화면 탭이 같은 처리를 쓴다
+   */
+  private bakeDamaged(srcKey: string, key: string, w: number, h: number, focusY: number, block = 3): string | null {
+    if (this.textures.exists(key)) return key;
+    if (!this.textures.exists(srcKey)) return null;
+    const src = this.textures.get(srcKey).getSourceImage() as HTMLImageElement;
+    const cols = Math.max(1, Math.round(w / block)), rows = Math.max(1, Math.round(h / block));
+    const tex = this.textures.createCanvas(key, cols, rows);
+    if (!tex) return null;
+    const ctx = tex.getContext();
+    const sc = Math.max(cols / src.width, rows / src.height);
+    const sw = cols / sc, sh = rows / sc;
+    ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) * focusY, sw, sh, 0, 0, cols, rows);
+    // 흑백 · 어둡게 — 픽셀을 읽어 오지 않고(getImageData 는 굽기마다 멈춤이 컸다) 캔버스 섞기로:
+    // saturation(회색) = 밝기(0.3R + 0.59G + 0.11B)만 남김 → multiply 0.48 → lighter +13
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, cols, rows);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgb(122,122,122)';
+    ctx.fillRect(0, 0, cols, rows);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgb(13,13,13)';
+    ctx.fillRect(0, 0, cols, rows);
+    ctx.globalCompositeOperation = 'source-over';
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
+  }
+
+  /** 이 칸이 지금 격자 창에 보이나 (top · h 는 격자 안 좌표, 스크롤 전) */
+  private inView(top: number, h: number): boolean {
+    const t = top - this.scrollOffset;
+    return t < this.gridBottom && t + h > this.gridTop - 6;
+  }
+
+  /**
+   * 보이지 않는 칸의 그림은 빈 그림을 먼저 두고 나중에 굽는다 — 한 프레임에 2장. 수집을 처음 열 때 한꺼번에 굽느라 멈추지 않게
+   * (CPU 4배 느림에서 미보유 캐릭터 25장 167ms · 잠긴 배경 12장 118ms 를 쟀다, 12-02). 구우면 img 그림을 바꾼다.
+   * 시계(TimerEvent loop)가 아니라 씬 UPDATE 에 건다 — 긴 프레임 뒤 시계는 밀린 만큼 한 프레임에 몰아 불러 다 구워 버렸다
+   */
+  private bakeLater(img: Phaser.GameObjects.Image, w: number, h: number, bake: () => string | null): void {
+    this.bakeQueue.push(() => {
+      if (!img.active) return;
+      const k = bake();
+      if (k) img.setTexture(k).setDisplaySize(w, h);
+    });
+    if (this.bakeStep) return;
+    const step = () => {
+      for (let i = 0; i < 2 && this.bakeQueue.length > 0; i++) this.bakeQueue.shift()?.();
+      if (this.bakeQueue.length === 0) this.stopBakes();
+    };
+    this.bakeStep = step;
+    this.events.on(Phaser.Scenes.Events.UPDATE, step);
+  }
+
+  /** 굽기를 멈추고 남은 것을 버린다 — 씬 이벤트 걸이는 씬을 다시 열어도 남으니 꼭 뗀다 */
+  private stopBakes(): void {
+    if (this.bakeStep) this.events.off(Phaser.Scenes.Events.UPDATE, this.bakeStep);
+    this.bakeStep = undefined;
+    this.bakeQueue = [];
+  }
+
+  /** 가로 주사선 한 장 (3px 마다 1px 어둡게) — 카드 그림 위에 얹는다. 2배로 굽고 w×h 로 보인다(DPR 2 에서 흐리지 않게 — 리뷰 1회차) */
+  private addScan(x: number, y: number, w: number, h: number, originX: number): Phaser.GameObjects.Image {
+    const key = `cs_scan_${Math.round(w)}x${Math.round(h)}`;
+    if (!this.textures.exists(key)) {
+      const R = 2;
+      const tex = this.textures.createCanvas(key, Math.round(w * R), Math.round(h * R));
+      if (tex) {
+        const ctx = tex.getContext();
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        for (let yy = 2; yy < h; yy += 3) ctx.fillRect(0, yy * R, w * R, R);
+        tex.refresh();
+      }
+    }
+    return this.add.image(x, y, key).setOrigin(originX, 0).setDisplaySize(w, h);
   }
 
   /** 정사각·가로 그림을 둥근 모서리로 잘라 굽는다 (칩·썸네일마다 한 번) — 마스크를 칩마다 두지 않으려고 */
@@ -479,20 +579,12 @@ export default class CharacterSelectScene extends BaseScene {
     this.load.start();
   }
 
-  /** 판 버튼 (메인 화면과 같은 판) — 몸통 가운데 (x, y). 씬에 남는 버튼이라 다시 누를 수 있다 */
+  /** 흰 터미널 단추 — primary 면 반전(흰 바탕), 아니면 흰 테. 가운데 (x, y). 씬에 남는 버튼이라 다시 누를 수 있다 */
   private skinButton(
     parent: Phaser.GameObjects.Container, x: number, y: number, w: number, h: number,
-    colors: [string, string, string], label: string, labelColor: string, onClick: (() => void) | null,
+    primary: boolean, label: string, onClick: (() => void) | null, mono = false,
   ): void {
-    const key = `cs_btn_${colors.join('')}_${w}x${h}`.replace(/#/g, '');
-    const skin: ButtonSkin = {
-      w, h, radius: h / 2, top: colors[0], bottom: colors[1], border: colors[2], borderW: 1.5,
-      lip: '', lipH: 0, gloss: 0.5,
-    };
-    const { originY } = bakeButton(this, key, skin);
-    const box = this.add.container(x, y);
-    box.add(this.add.image(0, 0, key).setOrigin(0.5, originY));
-    box.add(this.add.text(0, 0, label, { fontSize: `${Math.round(h * 0.42)}px`, color: labelColor, fontStyle: 'bold' }).setOrigin(0.5));
+    const box = termButton(this, x, y, w, h, label, { inverse: primary, size: Math.round(h * 0.46), mono });
     if (onClick) wireButton(this, box, w, h, onClick, true);
     parent.add(box);
   }
@@ -500,19 +592,14 @@ export default class CharacterSelectScene extends BaseScene {
   // ── 탭 ─────────────────────────────────────────────────────────────────
 
   private createTabs(cx: number, y: number) {
-    const w = 280, h = 38, half = (w - 8) / 2;
-    const track = bakeButton(this, 'cs_tab_track', {
-      w, h, radius: 19, top: '#141428', bottom: '#0b0b18', border: '#3a3a66', borderW: 1.5, lip: '', lipH: 0, gloss: 0,
-    });
-    this.add.image(cx, y, track.key).setOrigin(0.5, track.originY).setDepth(10);
-    const hi = bakeButton(this, 'cs_tab_hi', {
-      w: half, h: 30, radius: 15, top: '#ffe58a', bottom: '#ffb02e', border: '#fff1b8', borderW: 1, lip: '', lipH: 0, gloss: 0.5,
-    });
-    this.tabX = [cx - half / 2, cx + half / 2];
-    this.tabHi = this.add.image(this.tabX[0], y, hi.key).setOrigin(0.5, hi.originY).setDepth(10);
+    // 흰 터미널 탭 — 흐린 테 칸 둘, 고른 탭은 반전(흰 바탕)
+    const w = 200, h = 34, half = (w - 8) / 2;
+    addTermPanel(this, cx - w / 2, y - h / 2, w, h, { border: 'soft', fill: 'solid' }).setDepth(10);
+    this.tabX = [cx - half / 2 - 2, cx + half / 2 + 2];
+    this.tabHi = this.add.rectangle(this.tabX[0], y, half - 2, h - 8, T.fg, 1).setDepth(10);
     (['character', 'wallpaper'] as const).forEach((tab, i) => {
       const label = this.add.text(this.tabX[i], y, i === 0 ? '캐릭터' : '배경화면', {
-        fontSize: '15px', color: i === 0 ? '#3a1d00' : '#9a9ac0', fontStyle: 'bold',
+        fontSize: '15px', color: i === 0 ? T.bgCss : T.dimCss, fontStyle: 'bold',
       }).setOrigin(0.5).setDepth(11);
       this.tabLabels.push(label);
       const zone = setTouchInteractive(this.add.zone(this.tabX[i], y, half, h)).setDepth(12);
@@ -531,13 +618,14 @@ export default class CharacterSelectScene extends BaseScene {
     this.cardsContainer.setY(0);
     const i = tab === 'character' ? 0 : 1;
     this.tweens.add({ targets: this.tabHi, x: this.tabX[i], duration: 140, ease: 'Quad.easeOut' });
-    this.tabLabels.forEach((t, k) => t.setColor(k === i ? '#3a1d00' : '#9a9ac0'));
+    this.tabLabels.forEach((t, k) => t.setColor(k === i ? T.bgCss : T.dimCss));
     this.rebuildGrid();
     this.renderShowcase();
   }
 
   /** 서버 동기화·장착·적용 뒤 — 지금 탭의 격자를 다시 그린다 (스크롤 자리는 그대로) */
   private rebuildGrid() {
+    this.bakeQueue = [];   // 지난 격자의 그림 — 부서진 칸이라 굽지 않는다
     this.cardsContainer.removeAll(true);
     this.cellPos.clear();
     if (this.activeTab === 'character') this.buildCharacterGrid();
@@ -554,17 +642,15 @@ export default class CharacterSelectScene extends BaseScene {
     this.focusRing = this.add.image(0, 0, '__DEFAULT').setVisible(false);
     this.cardsContainer.add(this.focusRing);
     const badge = this.add.container(0, 0);
-    const disc = bakeShape(this, 'cs_equip_disc', 24, 24, ctx => {
-      ctx.beginPath();
-      ctx.arc(12, 12, 10, 0, Math.PI * 2);
-      ctx.fillStyle = cssColor(0xffc94a);
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = cssColor(0x3a1d00);
-      ctx.stroke();
+    const disc = bakeShape(this, 'cs_equip_sq', 22, 22, ctx => {
+      ctx.fillStyle = cssColor(T.fg);
+      ctx.fillRect(1, 1, 20, 20);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = cssColor(T.bg);
+      ctx.strokeRect(1.75, 1.75, 18.5, 18.5);
     });
-    badge.add(this.add.image(0, 0, disc).setDisplaySize(24, 24));
-    badge.add(this.add.text(0, 0, '✓', { fontSize: '12px', color: '#3a1d00', fontStyle: 'bold' }).setOrigin(0.5));
+    badge.add(this.add.image(0, 0, disc).setDisplaySize(22, 22));
+    badge.add(this.add.text(0, 0, '✓', { fontSize: '12px', color: T.bgCss, fontStyle: 'bold' }).setOrigin(0.5));
     this.equipBadge = badge;
     this.cardsContainer.add(badge);
     this.updateGridMarks();
@@ -577,11 +663,11 @@ export default class CharacterSelectScene extends BaseScene {
     this.focusRing.setVisible(!!f);
     if (f) {
       // 칸보다 사방 2 큰 흰 테 (두께 3) — 칸 가운데에 맞춘다
-      const ring = bakeRoundRect(this, 'cs', f.w + 4, f.h + 4, 16, { line: 0xffffff, lineWidth: 3 });
+      const ring = bakeRoundRect(this, 'cs', f.w + 4, f.h + 4, 1, { line: 0xffffff, lineWidth: 2 });
       this.focusRing.setTexture(ring.key).setDisplaySize(ring.dw, ring.dh).setPosition(f.x, f.y);
     }
     const e = equipId ? this.cellPos.get(equipId) : undefined;
-    this.equipBadge.setVisible(!!e);
+    this.equipBadge.setVisible(!!e && this.activeTab === 'wallpaper');
     if (e) this.equipBadge.setPosition(e.x + e.w / 2 - 6, e.y - e.h / 2 + 6);
   }
 
@@ -770,15 +856,15 @@ export default class CharacterSelectScene extends BaseScene {
     // 버튼 — 장착(장착 중) / 뽑기 · 상세 보기
     const bx = W - 20 - 54;
     if (!owned) {
-      this.skinButton(this.showcase, bx, sh - 98, 108, 36, ['#d8c8ff', '#7a4dff', '#efe6ff'], '🔒 뽑기', '#ffffff',
+      this.skinButton(this.showcase, bx, sh - 98, 108, 36, false, '🔒 뽑기',
         () => this.scene.start('GachaScene'));
     } else if (this.selectedId === def.id) {
-      this.skinButton(this.showcase, bx, sh - 98, 108, 36, ['#ffe58a', '#ffb02e', '#fff1b8'], '✓ 장착 중', '#3a1d00', null);
+      this.skinButton(this.showcase, bx, sh - 98, 108, 36, true, '✓ 장착 중', null);
     } else {
-      this.skinButton(this.showcase, bx, sh - 98, 108, 36, ['#4f8dff', '#1b3a9e', '#9dc0ff'], '장착', '#ffffff',
+      this.skinButton(this.showcase, bx, sh - 98, 108, 36, false, '장착',
         () => this.selectCharacter(def.id));
     }
-    this.skinButton(this.showcase, bx, sh - 56, 108, 30, ['#2c2c50', '#161630', '#6a6aa0'], '상세 보기', '#ffffff',
+    this.skinButton(this.showcase, bx, sh - 56, 108, 30, false, '상세 보기',
       () => this.showCharacterDetail(def.id));
   }
 
@@ -836,14 +922,14 @@ export default class CharacterSelectScene extends BaseScene {
 
     const bx = W - 20 - 54;
     if (!owned) {
-      this.skinButton(this.showcase, bx, sh - 40, 108, 36, ['#d8c8ff', '#7a4dff', '#efe6ff'], '🔒 뽑기', '#ffffff',
+      this.skinButton(this.showcase, bx, sh - 40, 108, 36, false, '🔒 뽑기',
         () => this.scene.start('GachaScene'));
     } else if (used) {
-      this.skinButton(this.showcase, bx, sh - 46, 108, 32, ['#ffe58a', '#ffb02e', '#fff1b8'], '✓ 사용 중', '#3a1d00', null);
-      this.skinButton(this.showcase, bx, sh - 12, 108, 24, ['#2c2c50', '#161630', '#6a6aa0'], '기본으로', '#ffffff',
+      this.skinButton(this.showcase, bx, sh - 46, 108, 32, true, '✓ 사용 중', null);
+      this.skinButton(this.showcase, bx, sh - 12, 108, 24, false, '기본으로',
         () => this.applyWallpaper(null));
     } else {
-      this.skinButton(this.showcase, bx, sh - 40, 108, 36, ['#e6c8ff', '#8a4fe0', '#f2e6ff'], '적용', '#ffffff',
+      this.skinButton(this.showcase, bx, sh - 40, 108, 36, true, '적용',
         () => this.applyWallpaper(wp.id));
     }
   }
@@ -856,12 +942,12 @@ export default class CharacterSelectScene extends BaseScene {
   private renderFilterRowA(owned: number, total: number) {
     this.filterBox.removeAll(true);
     const W = this.scale.width, y = this.sh + FILTER_ROW_DY;
-    const label = this.activeTab === 'character' ? `수집 ${owned}/${total}` : `배경 ${owned}/${total}`;
+    const label = this.activeTab === 'character' ? `수집 ${owned}/${total}` : `배경 ${owned}/${total}`;   // 「복원」 말은 대표 12-02 「수집」으로
     this.countText.setText(label).setPosition(16, y);
     const bx = 16 + textContentWidth(this.countText) + 10;
     const bw = this.activeTab === 'character' ? Math.max(40, W - 16 - 196 - bx) : Math.max(60, W - 16 - bx);
-    this.filterBox.add(this.add.rectangle(bx, y, bw, 8, 0x1a1a30).setOrigin(0, 0.5).setStrokeStyle(1, 0x3a3a66));
-    this.filterBox.add(this.add.rectangle(bx, y, Math.max(4, bw * owned / Math.max(1, total)), 8, 0xffc94a).setOrigin(0, 0.5));
+    this.filterBox.add(this.add.rectangle(bx, y, bw, 10, 0x000000, 0.6).setOrigin(0, 0.5).setStrokeStyle(1, T.fg));
+    this.filterBox.add(this.add.rectangle(bx + 2, y, Math.max(2, (bw - 4) * owned / Math.max(1, total)), 6, T.fg).setOrigin(0, 0.5));
     if (this.activeTab !== 'character') return;
     // 칩 폭은 모두 MIN_TOUCH(44) — 더 좁으면 넓힌 눌리는 영역이 옆 칩을 덮는다
     const chips: [GradeFilter, string, number][] = [['all', '전체', 44], ['UR', 'UR', 44], ['SR', 'SR', 44], ['R', 'R', 44]];
@@ -870,71 +956,58 @@ export default class CharacterSelectScene extends BaseScene {
       const [f, text, w] = chips[i];
       x -= w;
       const on = this.gradeFilter === f;
-      this.skinButton(this.filterBox, x + w / 2, y, w, 22,
-        on ? ['#ffe58a', '#ffb02e', '#fff1b8'] : ['#22223a', '#16162a', '#44446a'], text, on ? '#3a1d00' : '#a0a0c8',
+      this.skinButton(this.filterBox, x + w / 2, y, w, 22, on, text,
         on ? null : () => { this.gradeFilter = f; this.scrollOffset = 0; this.rebuildGrid(); });
       x -= 6;
     }
   }
 
-  /** 캐릭터 히어로 배너 — 고른 캐릭터 (처음엔 장착 캐릭터) */
+  /** 캐릭터 배너 — 고른 캐릭터 (처음엔 장착 캐릭터). 흰 터미널 칸: 왼쪽 파일 이름 · 상태 · 이름 · 단추, 오른쪽 그림 */
   private renderCharacterBannerA() {
     const W = this.scale.width, x0 = 16, y0 = this.bannerTop, w = W - 32, h = this.sh - this.bannerTop;
     const def = CHARACTERS.find(c => c.id === this.focusedId) ?? CHARACTERS[0];
     const owned = this.ownedIds.includes(def.id);
     const equipped = this.selectedId === def.id;
-    const frame = owned ? (GRADE_FRAME[def.grade] ?? OTHER_FRAME) : LOCK_FRAME;
-    const fkey = `cs_bannerA_${frame[0]}_${w}x${h}`.replace(/#/g, '');
-    const { originY } = bakeButton(this, fkey, {
-      w, h, radius: 18, top: '#2a1a5e', bottom: '#120b2e', border: frame[0], borderW: 2, lip: '', lipH: 0, gloss: 0,
-      glow: owned ? GRADE_GLOW[def.grade] : undefined,
-    });
-    this.showcase.add(this.add.image(W / 2, y0 + h / 2, fkey).setOrigin(0.5, originY));
+    this.showcase.add(addTermPanel(this, x0, y0, w, h, { border: 'soft', fill: 'soft', brackets: true }));
 
-    // 오른쪽 일러스트 (왼쪽으로 풀리는 크롭, 둥근 모서리로 굽는다)
-    const art = this.bakeRounded(`cs_banner_${def.id}`, `cs_rbanner_${def.id}`, 440, 292, 36);
+    // 오른쪽 그림 — 흐린 테 칸 안에 덮어 채운다 (없는 캐릭터는 어둡게)
+    const aw = Math.round(Math.min(w * 0.46, 200)), ah = h - 16;
+    const ax = x0 + w - 8 - aw, ay = y0 + 8;
+    const art = this.bakeCover(`cs_banner_${def.id}`, `cs_tbanner_${def.id}_${aw}x${ah}`, aw, ah, 0.3);
     if (art) {
-      const ah = h - 6, aw = ah * 440 / 292;
-      const img = this.add.image(x0 + w - 3, y0 + h / 2, art).setOrigin(1, 0.5).setDisplaySize(aw, ah);
-      if (!owned) img.setTint(0x55556a);
-      this.showcase.add(img);
+      const img = this.add.image(ax, ay, art).setOrigin(0).setDisplaySize(aw, ah);
+      if (!owned) img.setTint(0x4a4a4a);
+      this.showcase.add([img, this.addScan(ax, ay, aw, ah, 0),
+        this.add.rectangle(ax, ay, aw, ah).setOrigin(0).setStrokeStyle(1, T.fg, T.lineA)]);
     } else {
       this.ensureTexture(`cs_banner_${def.id}`, `assets/ui/collection/banner/${def.id}.webp`, () => {
         if (this.activeTab === 'character' && this.focusedId === def.id) this.renderShowcase();
       }, undefined, 'showcase');
     }
 
-    const gradeKey = getGradeImgKey(def.grade);
-    if (gradeKey && this.textures.exists(gradeKey)) this.showcase.add(this.add.image(x0 + 24, y0 + 24, gradeKey).setDisplaySize(30, 30));
-    this.showcase.add(this.add.text(x0 + 14, y0 + 60, def.name, {
-      fontSize: '28px', color: owned ? '#ffffff' : '#c8c8d8', fontStyle: 'bold', stroke: '#1a0d40', strokeThickness: 5,
-    }).setOrigin(0, 0.5));
-    this.showcase.add(this.add.text(x0 + 16, y0 + 88,
-      equipped ? '장착 중' : owned ? '보유' : '미보유 · 뽑기에서 획득', {
-        fontSize: '12px', color: equipped ? '#ffd34d' : owned ? '#bfe9ff' : '#a99fd0', fontStyle: 'bold',
-      }).setOrigin(0, 0.5));
-    if (owned && def.grade !== '등급외') {
-      const lv = getAwakeningLevel(def.grade, getDuplicateCount(def.id));
-      for (let i = 0; i < STAR_COUNT; i++) {
-        this.showcase.add(this.add.text(x0 + 22 + i * 15, y0 + 108, '★', {
-          fontSize: '13px', color: i < lv ? '#ffd34d' : '#3a3a50', stroke: '#1a1000', strokeThickness: i < lv ? 2 : 0,
-        }).setOrigin(0.5));
-      }
-    }
-    // 버튼 — [장착 | 🔒 뽑기] [능력 보기]
+    // 왼쪽 — 도감 번호 · [등급] · 상태 · 이름 · 단추
+    const meta = termText(this, x0 + 14, y0 + 18, dexNo(def), { size: 12, mono: true, color: T.fgCss }).setOrigin(0, 0.5);
+    this.showcase.add(meta);
+    const gb = termGrade(this, 0, y0 + 18, def.grade);
+    gb.setX(x0 + 14 + meta.width + 8 + gb.width / 2);
+    this.showcase.add(gb);
+    const lv = owned && def.grade !== '등급외' ? getAwakeningLevel(def.grade, getDuplicateCount(def.id)) : 0;
+    const star = def.grade === '등급외' ? '' : ` · ★${lv}`;
+    const status = equipped ? `장착 중${star}` : owned ? `보유${star}` : '미보유 · 뽑기에서 얻기';
+    this.showcase.add(termText(this, x0 + 14, y0 + 38, status, { size: 12, color: T.dimCss }).setOrigin(0, 0.5));
+    this.showcase.add(termText(this, x0 + 14, y0 + 68, def.name, { size: 30, bold: true, color: owned ? T.hiCss : T.dimCss, glow: owned }).setOrigin(0, 0.5));
+
+    // 단추 — [장착 | 뽑기로] [능력 보기 ▸]
     const by = y0 + h - 22;
     let bx = x0 + 14;
     if (owned && !equipped) {
-      this.skinButton(this.showcase, bx + 30, by, 60, 26, ['#4f8dff', '#1b3a9e', '#9dc0ff'], '장착', '#ffffff',
-        () => this.selectCharacter(def.id));
-      bx += 66;
+      this.skinButton(this.showcase, bx + 28, by, 56, 26, false, '장착', () => this.selectCharacter(def.id));
+      bx += 62;
     } else if (!owned) {
-      this.skinButton(this.showcase, bx + 36, by, 72, 26, ['#d8c8ff', '#7a4dff', '#efe6ff'], '🔒 뽑기', '#ffffff',
-        () => this.scene.start('GachaScene'));
-      bx += 78;
+      this.skinButton(this.showcase, bx + 32, by, 64, 26, false, '뽑기로', () => this.scene.start('GachaScene'));
+      bx += 70;
     }
-    this.skinButton(this.showcase, bx + 42, by, 84, 26, ['#ffe58a', '#ffb02e', '#fff1b8'], '능력 보기', '#3a1d00',
-      () => this.showCharacterDetail(def.id));
+    this.skinButton(this.showcase, bx + 46, by, 92, 26, true, '능력 보기 ▸', () => this.showCharacterDetail(def.id));
   }
 
   /** 배경화면 배너 — 고른 배경으로 게임 화면 미리보기 (배경 + 장착 캐릭터) */
@@ -944,12 +1017,7 @@ export default class CharacterSelectScene extends BaseScene {
     if (!wp) return;
     const owned = this.ownedWpIds.includes(wp.id);
     const used = this.selectedWpId === wp.id;
-    const fkey = `cs_bannerA_wp_${used ? 'used' : 'idle'}_${w}x${h}`;
-    const { originY } = bakeButton(this, fkey, {
-      w, h, radius: 18, top: '#1a1a30', bottom: '#1a1a30', border: used ? '#ffd34d' : '#cc88ff', borderW: 2,
-      lip: '', lipH: 0, gloss: 0, glow: used ? 'rgba(255,190,60,0.85)' : undefined,
-    });
-    this.showcase.add(this.add.image(W / 2, y0 + h / 2, fkey).setOrigin(0.5, originY));
+    this.showcase.add(addTermPanel(this, x0, y0, w, h, { border: used ? 'strong' : 'soft', fill: 'solid', brackets: used }));
 
     if (this.textures.exists(wp.bgKey)) {
       // 폭에 맞추고 아래(땅)를 배너 바닥보다 조금 내려 풍경을 더 보인다 (발은 배너 안) — 마스크는 이것 하나
@@ -960,7 +1028,7 @@ export default class CharacterSelectScene extends BaseScene {
       if (!owned) img.setTint(0x30303c);
       this.bannerMaskG?.destroy();
       this.bannerMaskG = this.make.graphics({}, false);
-      this.bannerMaskG.fillStyle(0xffffff).fillRoundedRect(x0 + 3, y0 + 3, w - 6, h - 6, 15);
+      this.bannerMaskG.fillStyle(0xffffff).fillRect(x0 + 3, y0 + 3, w - 6, h - 6);
       img.setMask(this.bannerMaskG.createGeometryMask());
       this.showcase.add(img);
       const me = CHARACTERS.find(c => c.id === this.selectedId) ?? CHARACTERS[0];
@@ -970,25 +1038,22 @@ export default class CharacterSelectScene extends BaseScene {
         this.showcase.add(this.add.image(W / 2, y0 + h - 3 + sink - img.height * s * (40 / 720), me.imageKey)
           .setOrigin(0.5, 1).setDisplaySize(pw * k, ph * k));
       }
-      if (!owned) this.showcase.add(this.add.text(W / 2, y0 + h / 2, '🔒', { fontSize: '30px' }).setOrigin(0.5));
+      if (!owned) this.showcase.add(termText(this, W / 2, y0 + h / 2, '잠김', { size: 16, bold: true, color: T.fgCss }).setOrigin(0.5));
     } else {
       this.ensureTexture(wp.bgKey, wp.bgPath, () => {
         if (this.activeTab === 'wallpaper' && this.focusedWpId === wp.id) this.renderShowcase();
       }, undefined, 'showcase');
     }
     this.showcase.add(this.add.text(x0 + 12, y0 + 18, `${used ? '사용 중' : '미리보기'} · ${wp.name}`, {
-      fontSize: '12px', color: '#ffe9a8', fontStyle: 'bold', backgroundColor: '#00000099', padding: { x: 8, y: 4 },
+      fontSize: '12px', color: T.fgCss, fontStyle: 'bold', backgroundColor: '#000000aa', padding: { x: 8, y: 4 },
     }).setOrigin(0, 0.5));
     const bx = x0 + w - 12 - 40;
     if (!owned) {
-      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, ['#d8c8ff', '#7a4dff', '#efe6ff'], '🔒 뽑기', '#ffffff',
-        () => this.scene.start('GachaScene'));
+      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, false, '뽑기로', () => this.scene.start('GachaScene'));
     } else if (used) {
-      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, ['#2c2c50', '#161630', '#6a6aa0'], '기본으로', '#ffffff',
-        () => this.applyWallpaper(null));
+      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, false, '기본으로', () => this.applyWallpaper(null));
     } else {
-      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, ['#e6c8ff', '#8a4fe0', '#f2e6ff'], '적용', '#ffffff',
-        () => this.applyWallpaper(wp.id));
+      this.skinButton(this.showcase, bx, y0 + 20, 80, 26, true, '적용', () => this.applyWallpaper(wp.id));
     }
   }
 
@@ -998,14 +1063,12 @@ export default class CharacterSelectScene extends BaseScene {
     const order = [...visible.filter(c => this.ownedIds.includes(c.id)), ...visible.filter(c => !this.ownedIds.includes(c.id))];
     const gap = 9;
     const cw = Math.floor((W - 32 - gap * 2) / 3);
-    const artH = Math.round((cw - 6) * 4 / 3);
-    const ch = artH + 30;
-    const cores: Phaser.GameObjects.Image[] = [];
+    const artH = Math.round(cw * 0.8);
+    const ch = CARD_HEAD + artH + CARD_FOOT;
     order.forEach((def, i) => {
       const col = i % 3, row = Math.floor(i / 3);
-      this.createCardA(def, 16 + col * (cw + gap) + cw / 2, this.gridTop + row * (ch + gap) + ch / 2, cw, ch, artH, cores);
+      this.createCardA(def, 16 + col * (cw + gap) + cw / 2, this.gridTop + row * (ch + gap) + ch / 2, cw, ch, artH);
     });
-    this.cardsContainer.add(cores);
     this.addGridMarks();
     const all = getVisibleCharacters();
     this.renderFilterRowA(all.filter(c => this.ownedIds.includes(c.id)).length, all.length);
@@ -1013,64 +1076,68 @@ export default class CharacterSelectScene extends BaseScene {
     this.maxScrollOffset = Math.max(0, this.gridTop + rows * (ch + gap) + 8 - this.gridBottom);
   }
 
-  private createCardA(def: CharacterDef, x: number, y: number, cw: number, ch: number, artH: number, cores: Phaser.GameObjects.Image[]) {
+  /**
+   * 카드 한 장(흰 터미널 A 카드형, 12-01) — 머리줄 도감 번호 「No.01」(장착이면 반전 · 「장착」),
+   * 그림(없는 캐릭터는 깨진 픽셀 + 「미보유」), 아래 이름 · [등급] · ★ · 막대
+   */
+  private createCardA(def: CharacterDef, x: number, y: number, cw: number, ch: number, artH: number) {
     const owned = this.ownedIds.includes(def.id);
-    const [top, bottom] = owned ? (GRADE_FRAME[def.grade] ?? OTHER_FRAME) : LOCK_FRAME;
-    const key = `cs_cardA_${top}${bottom}_${cw}x${ch}`.replace(/#/g, '');
-    const { originY, pad } = bakeButton(this, key, {
-      w: cw, h: ch, radius: 12, top, bottom, border: owned ? top : '#4a4a5a', borderW: 2, lip: '', lipH: 0, gloss: 0.3,
-      glow: owned && def.grade === 'UR' ? GRADE_GLOW.UR : undefined,
-    });
-    const frame = this.add.image(x, y, key).setOrigin(0.5, originY);
+    const equipped = owned && this.selectedId === def.id;
+    const left = x - cw / 2, top = y - ch / 2;
+    const frame = this.add.rectangle(x, y, cw, ch, T.fg, T.softA).setStrokeStyle(1, T.fg, equipped ? 1 : T.lineA);
     this.cardsContainer.add(frame);
 
-    const artTop = y - ch / 2 + 3;
-    const art = this.bakeRounded(`cs_card_${def.id}`, `cs_rcard_${def.id}`, 216, 288, 22);
-    if (art) {
-      const img = this.add.image(x, artTop, art).setOrigin(0.5, 0).setDisplaySize(cw - 6, artH);
-      if (!owned) img.setTint(0x5a5a70);
+    // 머리줄
+    if (equipped) this.cardsContainer.add(this.add.rectangle(left, top, cw, CARD_HEAD, T.fg).setOrigin(0));
+    else this.cardsContainer.add(this.add.rectangle(left + 1, top + CARD_HEAD, cw - 2, 1, T.fg, T.lineA).setOrigin(0));
+    this.cardsContainer.add(termText(this, left + 5, top + CARD_HEAD / 2, dexNo(def), {
+      size: 10, mono: true, color: equipped ? T.bgCss : T.dimCss,
+    }).setOrigin(0, 0.5));
+    if (equipped) this.cardsContainer.add(termText(this, left + cw - 5, top + CARD_HEAD / 2, '장착', {
+      size: 10, bold: true, color: T.bgCss,
+    }).setOrigin(1, 0.5));
+
+    // 그림
+    const artTop = top + CARD_HEAD, aw = cw - 2;
+    const src = `cs_card_${def.id}`, dmgKey = `cs_dmg_${def.id}_${aw}x${artH}`;
+    const later = !owned && this.textures.exists(src) && !this.textures.exists(dmgKey) && !this.inView(top, ch);
+    const art = later ? null : owned
+      ? this.bakeCover(src, `cs_tcard_${def.id}_${aw}x${artH}`, aw, artH, 0.15)
+      : this.bakeDamaged(src, dmgKey, aw, artH, 0.15);
+    if (later) {
+      // 보이지 않는 줄 — 빈 그림을 두고 나중에 굽는다(bakeLater)
+      const img = this.add.image(x, artTop, '__DEFAULT').setOrigin(0.5, 0).setDisplaySize(aw, artH);
       this.cardsContainer.add(img);
+      this.bakeLater(img, aw, artH, () => this.bakeDamaged(src, dmgKey, aw, artH, 0.15));
+    } else if (art) {
+      this.cardsContainer.add(this.add.image(x, artTop, art).setOrigin(0.5, 0).setDisplaySize(aw, artH));
     } else if (this.textures.exists(def.imageKey)) {
       const img = this.add.image(x, artTop + artH - 4, def.imageKey).setOrigin(0.5, 1);
       img.setScale((artH - 10) / img.height);
       if (!owned) img.setTint(0x000000).setAlpha(0.6);
       this.cardsContainer.add(img);
     }
-    if (!owned) this.cardsContainer.add(this.add.text(x, artTop + artH / 2, '🔒', { fontSize: '22px' }).setOrigin(0.5));
-    const gradeKey = getGradeImgKey(def.grade);
-    if (gradeKey && this.textures.exists(gradeKey)) {
-      this.cardsContainer.add(this.add.image(x - cw / 2 + 14, artTop + 11, gradeKey).setDisplaySize(22, 22));
+    this.cardsContainer.add(this.addScan(x, artTop, aw, artH, 0.5));
+    if (!owned) {
+      this.cardsContainer.add(this.add.rectangle(x, artTop + artH * 0.5, aw, 18, T.fg));
+      this.cardsContainer.add(termText(this, x, artTop + artH * 0.5, '미보유', { size: 12, bold: true, color: T.bgCss }).setOrigin(0.5));
     }
-    this.cardsContainer.add(this.add.text(x, y + ch / 2 - (owned ? 18 : 14), def.name, {
-      fontSize: '13px', color: owned ? '#1a1030' : '#8a8a9a', fontStyle: 'bold',
-    }).setOrigin(0.5));
-    // 각성 코어 — 보유 캐릭터만 (등급외 제외). 점 다섯 개를 단계 · 색마다 한 장으로 구워 둔다 (전엔 Graphics 원 약 100개를 매 프레임)
-    if (owned && def.grade !== '등급외') {
-      const lv = getAwakeningLevel(def.grade, getDuplicateCount(def.id));
-      const col = Phaser.Display.Color.HexStringToColor(bottom).color;
-      cores.push(this.add.image(x, y + ch / 2 - 6, this.bakeCores(lv, col)).setDisplaySize(CORE_W, CORE_H));
-    }
+
+    // 아래 — 이름 · [등급] · ★ · 막대
+    const fy = artTop + artH;
+    this.cardsContainer.add(termText(this, left + 6, fy + 11, def.name, { size: 14, bold: true, color: owned ? T.hiCss : T.dimCss }).setOrigin(0, 0.5));
+    const gb = termGrade(this, 0, fy + 27, def.grade, 10);
+    gb.setX(left + 6 + gb.width / 2);
+    this.cardsContainer.add(gb);
+    const lv = owned && def.grade !== '등급외' ? getAwakeningLevel(def.grade, getDuplicateCount(def.id)) : 0;
+    this.cardsContainer.add(termText(this, left + cw - 6, fy + 27, owned ? (def.grade === '등급외' ? '' : `★${lv}`) : '—', {
+      size: 10, mono: true, color: T.dimCss,
+    }).setOrigin(1, 0.5));
+    this.cardsContainer.add(this.add.rectangle(left + 6, fy + 36, cw - 12, 2, T.fg, owned ? 1 : 0.15).setOrigin(0, 0.5));
 
     this.cellPos.set(def.id, { x, y, w: cw, h: ch });
-    frame.setInteractive(clipToViewport(hitRect(pad, cw, ch), this.gridViewport));
+    frame.setInteractive(clipToViewport(new Phaser.Geom.Rectangle(0, 0, cw, ch), this.gridViewport));
     frame.on('pointerup', (p: Phaser.Input.Pointer) => this.onCellTap(p, () => this.focusCharacter(def.id)));
-  }
-
-  /** 각성 점 다섯 개 — 단계(lv)만큼 등급색으로 채우고 나머지는 어두운 점 + 반투명 테. 그림 가운데가 가운데 점 */
-  private bakeCores(lv: number, col: number): string {
-    return bakeShape(this, `cs_cores_${lv}_${col.toString(16)}`, CORE_W, CORE_H, ctx => {
-      for (let i = 0; i < STAR_COUNT; i++) {
-        ctx.beginPath();
-        ctx.arc(CORE_W / 2 + (i - 2) * CORE_GAP, CORE_H / 2, CORE_R, 0, Math.PI * 2);
-        ctx.fillStyle = cssColor(i < lv ? col : 0x141420);
-        ctx.fill();
-        if (i >= lv) {
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = cssColor(col, 0.5);
-          ctx.stroke();
-        }
-      }
-    });
   }
 
   private buildWallpaperCardsA() {
@@ -1092,35 +1159,35 @@ export default class CharacterSelectScene extends BaseScene {
   private createWallpaperCardA(wp: BackgroundDef, x: number, y: number, cw: number, ch: number, thumbH: number) {
     const owned = this.ownedWpIds.includes(wp.id);
     const used = this.selectedWpId === wp.id;
-    const border = used ? '#ffd34d' : owned ? '#cc88ff' : '#4a4a5a';
-    const key = `cs_wpA_${border}_${cw}x${ch}`.replace(/#/g, '');
-    const { originY, pad } = bakeButton(this, key, {
-      w: cw, h: ch, radius: 14, top: '#2a2a40', bottom: '#14141f', border, borderW: used ? 2.5 : 1.5, lip: '', lipH: 0, gloss: 0,
-      glow: used ? 'rgba(255,190,60,0.85)' : undefined,
-    });
-    const frame = this.add.image(x, y, key).setOrigin(0.5, originY);
+    const frame = this.add.rectangle(x, y, cw, ch, T.fg, T.softA).setStrokeStyle(1, T.fg, used ? 1 : owned ? 0.55 : T.lineA);
     this.cardsContainer.add(frame);
-    const thumb = this.bakeRounded(`cs_wp_${wp.id}`, `cs_rwp_${wp.id}`, 340, 220, 26);
-    if (thumb) {
-      const img = this.add.image(x, y - ch / 2 + 3, thumb).setOrigin(0.5, 0).setDisplaySize(cw - 6, thumbH);
-      if (!owned) img.setTint(0x30303c);
+    // 잠긴 배경화면 — 캐릭터 탭의 미보유 카드와 같은 처리(흑백 · 어둡게 + 잔 픽셀)와 같은 크림 띠 「잠김」 (대표 12-02)
+    const tw = Math.round(cw - 6), th = Math.round(thumbH), ty = y - ch / 2 + 3;
+    const src = `cs_wp_${wp.id}`, lostKey = `cs_dwp_${wp.id}_${tw}x${th}`;
+    if (!owned && this.textures.exists(src) && !this.textures.exists(lostKey) && !this.inView(y - ch / 2, ch)) {
+      // 보이지 않는 줄 — 빈 그림을 두고 나중에 굽는다(bakeLater)
+      const img = this.add.image(x, ty, '__DEFAULT').setOrigin(0.5, 0).setDisplaySize(tw, th);
       this.cardsContainer.add(img);
+      this.bakeLater(img, tw, th, () => this.bakeDamaged(src, lostKey, tw, th, 0.5));
+    } else {
+      const thumb = owned
+        ? this.bakeRounded(src, `cs_rwp_${wp.id}`, 340, 220, 0)
+        : this.bakeDamaged(src, lostKey, tw, th, 0.5);
+      if (thumb) this.cardsContainer.add(this.add.image(x, ty, thumb).setOrigin(0.5, 0).setDisplaySize(tw, th));
     }
     if (!owned) {
-      this.cardsContainer.add(this.add.text(x, y - ch / 2 + 3 + thumbH / 2 - 6, '🔒', { fontSize: '18px' }).setOrigin(0.5));
-      this.cardsContainer.add(this.add.text(x, y - ch / 2 + 3 + thumbH / 2 + 16, '뽑기에서 획득', {
-        fontSize: '10px', color: '#c9b6ff', fontStyle: 'bold',
-      }).setOrigin(0.5));
+      this.cardsContainer.add(this.add.rectangle(x, ty + th / 2, tw, 18, T.fg));
+      this.cardsContainer.add(termText(this, x, ty + th / 2, '잠김', { size: 12, bold: true, color: T.bgCss }).setOrigin(0.5));
     }
     const ny = y + ch / 2 - 14;
     this.cardsContainer.add(this.add.text(x - cw / 2 + 12, ny, wp.name, {
-      fontSize: '13px', color: owned ? '#ffffff' : '#7a7a8a', fontStyle: 'bold',
+      fontSize: '13px', color: owned ? T.hiCss : T.dimCss, fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     if (owned && !used) {
-      this.cardsContainer.add(this.add.text(x + cw / 2 - 12, ny, '적용', { fontSize: '11px', color: '#cc88ff', fontStyle: 'bold' }).setOrigin(1, 0.5));
+      this.cardsContainer.add(this.add.text(x + cw / 2 - 12, ny, '적용', { fontSize: '11px', color: T.fgCss, fontStyle: 'bold' }).setOrigin(1, 0.5));
     }
     this.cellPos.set(wp.id, { x, y, w: cw, h: ch });
-    frame.setInteractive(clipToViewport(hitRect(pad, cw, ch), this.gridViewport));
+    frame.setInteractive(clipToViewport(new Phaser.Geom.Rectangle(0, 0, cw, ch), this.gridViewport));
     frame.on('pointerup', (p: Phaser.Input.Pointer) => this.onCellTap(p, () => this.focusWallpaper(wp.id)));
   }
 
@@ -1226,31 +1293,28 @@ export default class CharacterSelectScene extends BaseScene {
     panel.add(this.add.image(cx, mediaH + 2, this.bakeFade('cs_dfade_bot', W, 130, 0, 0.92)).setOrigin(0.5, 1));
 
     // ← 닫기 (왼쪽 위) — 뽑기 화면 · 난이도 화면과 같은 판
-    const back = this.add.container(32, 32);
-    const backSkin = bakeButton(this, 'diff_back', {
-      w: 44, h: 44, radius: 22, top: '#ffffff', bottom: '#dfe6ee', border: '#2a3340', borderW: 3, lip: '#9aa6b5', lipH: 4, gloss: 0,
-    });
-    back.add(this.add.image(0, 0, 'diff_back').setOrigin(0.5, backSkin.originY));
-    back.add(this.add.text(0, -1, '←', { fontSize: '24px', color: '#2a3340', fontStyle: 'bold' }).setOrigin(0.5));
+    // 닫기 — 「← 뒤로」 흰 테 칸 (12-01)
+    const back = this.add.container(50, 28);
+    back.add(this.add.rectangle(0, 0, 68, 26, 0x0a0a0a, 0.85).setStrokeStyle(1, T.fg));
+    back.add(termText(this, 0, 0, '← 뒤로', { size: 13, bold: true, color: T.fgCss }).setOrigin(0.5));
     panel.add(back);
-    wireButton(this, back, 44, 44, () => this.hideCharacterDetail());
+    wireButton(this, back, 68, 26, () => this.hideCharacterDetail());
 
     // ── 이름 줄 — 등급 배지 · 이름 · 상태 꼬리표 (장착 중 / 미보유) ──
     const ny = mediaH - DETAIL.nameDy;
     let nx = 18;
-    const gradeKey = getGradeImgKey(def.grade);
-    if (gradeKey && this.textures.exists(gradeKey)) {
-      panel.add(this.add.image(nx + 18, ny, gradeKey).setDisplaySize(36, 36));
-      nx += 42;
-    }
+    const gb = termGrade(this, 0, ny, def.grade, 13);
+    gb.setX(nx + gb.width / 2);
+    panel.add(gb);
+    nx += gb.width + 10;
     const nameText = this.add.text(nx, ny, def.name, {
-      fontSize: '26px', color: '#ffffff', fontStyle: 'bold', stroke: '#000000', strokeThickness: 6,
+      fontSize: '28px', color: T.hiCss, fontStyle: 'bold', stroke: '#000000', strokeThickness: 6,
     }).setOrigin(0, 0.5);
     panel.add(nameText);
     if (equipped || !owned) {
       const tag = this.add.text(nx + textContentWidth(nameText) + 8, ny + 1, equipped ? '장착 중' : '미보유', {
-        fontSize: '12px', color: equipped ? '#3a1d00' : '#e8dcff', fontStyle: 'bold',
-        backgroundColor: equipped ? '#ffd34d' : '#2a1d4acc', padding: { x: 8, y: 3 },
+        fontSize: '12px', color: equipped ? T.bgCss : T.fgCss, fontStyle: 'bold',
+        backgroundColor: equipped ? T.fgCss : '#000000cc', padding: { x: 8, y: 3 },
       }).setOrigin(0, 0.5);
       panel.add(tag);
     }
@@ -1258,11 +1322,11 @@ export default class CharacterSelectScene extends BaseScene {
     // ── 시트 ──
     const sheetTop = mediaH;
     const g = this.add.graphics();
-    g.fillStyle(DETAIL.sheetColor, 1).fillRoundedRect(0, sheetTop - 6, W, H - sheetTop + 6, { tl: 18, tr: 18, bl: 0, br: 0 });
-    g.lineStyle(1.5, 0x8a7ab8, 0.7).strokeRoundedRect(0, sheetTop - 6, W, H - sheetTop + 6, { tl: 18, tr: 18, bl: 0, br: 0 });
+    g.fillStyle(DETAIL.sheetColor, 1).fillRect(0, sheetTop - 6, W, H - sheetTop + 6);
+    g.fillStyle(T.fg, 1).fillRect(0, sheetTop - 6, W, 1);
     panel.add(g);
 
-    panel.add(this.add.rectangle(W / 2, sheetTop + DETAIL.tabH, W - 32, 1, 0x8a7ab8, 0.35));
+    panel.add(this.add.rectangle(W / 2, sheetTop + DETAIL.tabH, W - 32, 1, T.fg, T.lineA));
     const showTab = this.detailTabsOf(def).includes(tab) ? tab : 'ability';
 
     // ── 버튼 — 보유 = [장착] (장착 중이면 그 상태), 미보유 = [뽑기로] + 어느 뽑기에서 나오는지 ──
@@ -1324,18 +1388,18 @@ export default class CharacterSelectScene extends BaseScene {
     const panel = this.detailPanel;
     if (!panel) return;
     for (const o of [...panel.list]) if (o.getData('detailTabRow')) o.destroy();
-    const W = this.scale.width, H = this.scale.height;
+    const H = this.scale.height;
     const sheetTop = Math.round(H * DETAIL.mediaRatio);
     const tabs = this.detailTabsOf(def);
-    const tw = (W - 32) / tabs.length;
-    const tabY = sheetTop + DETAIL.tabH / 2 - 2;
+    // 흰 터미널 탭 — 고른 탭은 반전 칸, 나머지는 흐린 테 칸 (왼쪽부터)
+    const tw = 72, tabY = sheetTop + DETAIL.tabH / 2 - 2;
     tabs.forEach((t, i) => {
-      const on = t === tab, tx = 16 + i * tw + tw / 2;
+      const on = t === tab, tx = 16 + i * (tw + 6) + tw / 2;
       const row: Phaser.GameObjects.GameObject[] = [
-        this.add.text(tx, tabY, DETAIL_TAB_LABEL[t], { fontSize: '15px', color: on ? '#ffd34d' : '#b9a3d6', fontStyle: 'bold' }).setOrigin(0.5),
+        on ? this.add.rectangle(tx, tabY, tw, 28, T.fg, 1) : this.add.rectangle(tx, tabY, tw, 28, 0x000000, 0).setStrokeStyle(1, T.fg, T.lineA),
+        this.add.text(tx, tabY, DETAIL_TAB_LABEL[t], { fontSize: '14px', color: on ? T.bgCss : T.dimCss, fontStyle: 'bold' }).setOrigin(0.5),
       ];
-      if (on) row.push(addRoundRect(this, 'cs', tx - 24, tabY + 14, 48, 3, 1.5, { fill: 0xffd34d }));
-      else {
+      if (!on) {
         const zone = setTouchInteractive(this.add.zone(tx, tabY, tw, DETAIL.tabH));
         zone.on('pointerup', () => this.showDetailTab(def, t));
         row.push(zone);
@@ -1363,7 +1427,7 @@ export default class CharacterSelectScene extends BaseScene {
       content.add(t);
       y += textContentHeight(t) + 4;
     };
-    const body = (s: string, color = '#eeeeee', indent = 0) => {
+    const body = (s: string, color = '#dedad0', indent = 0) => {
       const t = this.add.text(x + indent, y, s, { fontSize: '13px', color, lineSpacing: 3, wordWrap: { width: w - indent, useAdvancedWrap: true } });
       content.add(t);
       y += textContentHeight(t);
@@ -1373,11 +1437,16 @@ export default class CharacterSelectScene extends BaseScene {
     if (tab === 'ability') {
       // 능력 문구의 ** (굵게 표시) 는 뺀다 — 한 줄 설명(shortLine)과 같다
       const plain = (t: string) => t.replace(/\*\*/g, '');
-      heading('기본 효과', '#88bbff');
-      body(plain(def.basicEffect));
+      // 묶음마다 왼쪽에 흰 줄 (흰 터미널)
+      const block = (title: string, text: string, color: string) => {
+        const y0 = y;
+        heading(title, T.dimCss);
+        body(text, color);
+        content.add(this.add.rectangle(x - 8, y0 - 2, 2, y - y0 + 4, T.fg, 1).setOrigin(0, 0));
+      };
+      block('기본 효과', plain(def.basicEffect), '#dedad0');
       y += 14;
-      heading('특수 능력', '#ffdd88');
-      body(plain(def.specialAbility), def.specialAbility === '없음' ? '#8a7ab8' : '#eeeeee');
+      block('특수 능력', plain(def.specialAbility), def.specialAbility === '없음' ? T.dimCss : '#dedad0');
     } else if (tab === 'awaken') {
       this.renderAwakening(content, def, x, w, () => y, v => { y = v; });
     } else {
@@ -1393,7 +1462,7 @@ export default class CharacterSelectScene extends BaseScene {
     const maxScroll = Math.max(0, y - vp.height);
     let scroll = 0;
     const thumbH = maxScroll > 0 ? Math.max(24, vp.height * vp.height / y) : 0;
-    const thumb = maxScroll > 0 ? this.add.rectangle(W - 6, vp.y, 3, thumbH, 0xd9c6f0, 0.6).setOrigin(0.5, 0).setDepth(302) : null;
+    const thumb = maxScroll > 0 ? this.add.rectangle(W - 6, vp.y, 3, thumbH, T.fg, 0.6).setOrigin(0.5, 0).setDepth(302) : null;
     this.detailThumb = thumb;
     const apply = () => {
       content.y = vp.y - scroll;
@@ -1438,16 +1507,16 @@ export default class CharacterSelectScene extends BaseScene {
 
     // ★ 줄
     const stars = this.add.text(x, y, '★'.repeat(level) + '☆'.repeat(MAX_AWAKENING_LEVEL - level), {
-      fontSize: '18px', color: '#ffd34d', fontStyle: 'bold',
+      fontSize: '18px', color: T.hiCss, fontStyle: 'bold',
     });
     content.add(stars);
     const tail = !owned
       ? `얻으면 ★0 · ★1 은 중복 ${thresholds[0] ?? 0}장`
       : next ? `다음 ★${next.level} 까지 ${next.remaining}장` : '최대 각성';
-    content.add(this.add.text(x + textContentWidth(stars) + 10, y + 3, tail, { fontSize: '13px', color: '#e8dcff', fontStyle: 'bold' }));
+    content.add(this.add.text(x + textContentWidth(stars) + 10, y + 3, tail, { fontSize: '13px', color: '#dedad0', fontStyle: 'bold' }));
     y += textContentHeight(stars) + 6;
     content.add(this.add.text(x, y, owned ? `중복 ${dup}장 보유` : '아직 없는 캐릭터예요 — 뽑으면 ★0 부터', {
-      fontSize: '11px', color: '#b9a3d6',
+      fontSize: '11px', color: T.dimCss,
     }));
     y += 24;
 
@@ -1456,10 +1525,10 @@ export default class CharacterSelectScene extends BaseScene {
       const text = getAwakeningEffectText(def.id, def.grade, n);
       if (!text) continue;
       const got = level >= n;
-      const star = this.add.text(x, y, `★${n}`, { fontSize: '14px', color: got ? '#ffd34d' : '#8a7ab8', fontStyle: 'bold' });
-      const need = this.add.text(x + 34, y + 2, `중복 ${thresholds[n - 1] ?? 0}장`, { fontSize: '11px', color: '#b9a3d6', fontStyle: 'bold' });
+      const star = this.add.text(x, y, `★${n}`, { fontSize: '14px', color: got ? T.hiCss : T.dimCss, fontStyle: 'bold' });
+      const need = this.add.text(x + 34, y + 2, `중복 ${thresholds[n - 1] ?? 0}장`, { fontSize: '11px', color: T.dimCss, fontStyle: 'bold' });
       const t = this.add.text(x + 100, y, text, {
-        fontSize: '13px', color: got ? '#ffffff' : '#cfc4e8', wordWrap: { width: w - 100, useAdvancedWrap: true },
+        fontSize: '13px', color: got ? T.hiCss : '#bdb9ae', wordWrap: { width: w - 100, useAdvancedWrap: true },
       });
       content.add([star, need, t]);
       y += Math.max(textContentHeight(star), textContentHeight(t)) + 10;
@@ -1489,7 +1558,7 @@ export default class CharacterSelectScene extends BaseScene {
       ].join(' · ');
       let tx = x;
       if (wp) {
-        const key = this.bakeRounded(`cs_wp_${wp.id}`, `cs_dsyn_${wp.id}`, tw, th, 8);
+        const key = this.bakeRounded(`cs_wp_${wp.id}`, `cs_dsyn_${wp.id}`, tw, th, 0);
         if (key) content.add(this.add.image(x, y, key).setOrigin(0, 0));
         tx = x + tw + 10;
       }
@@ -1501,14 +1570,14 @@ export default class CharacterSelectScene extends BaseScene {
       // 조사는 붙여 쓰고, 받침에 따라 을/를
       const how = wp ? `배경화면 '${wp.name}'${objectJosa(wp.name)} 쓰면 ${effect}` : `어떤 배경화면이든 쓰면 ${effect}`;
       const ht = this.add.text(tx, ly, how, {
-        fontSize: '12px', color: '#cfc4e8', lineSpacing: 2, wordWrap: { width: w - (tx - x), useAdvancedWrap: true },
+        fontSize: '12px', color: '#bdb9ae', lineSpacing: 2, wordWrap: { width: w - (tx - x), useAdvancedWrap: true },
       });
       content.add(ht);
       ly += textContentHeight(ht) + 2;
       if (wp) {
         const have = this.ownedWpIds.includes(wp.id);
         content.add(this.add.text(tx, ly, have ? '배경화면 보유' : '배경화면 미보유', {
-          fontSize: '11px', color: have ? '#9fe8a8' : '#b9a3d6', fontStyle: 'bold',
+          fontSize: '11px', color: have ? '#9fe8a8' : T.dimCss, fontStyle: 'bold',
         }));
         ly += 16;
       }
@@ -1529,19 +1598,12 @@ export default class CharacterSelectScene extends BaseScene {
     });
   }
 
-  /** 아래 버튼 — [장착] (장착 중이면 그 상태) / [뽑기로] + 얻는 곳 한 줄 → 뽑기 화면 */
+  /** 아래 버튼 — [장착] (장착 중이면 그 상태) / [뽑기로] + 얻는 곳 한 줄 → 뽑기 화면. 흰 터미널: 할 수 있는 것은 반전 칸 */
   private buildDetailButton(panel: Phaser.GameObjects.Container, def: CharacterDef, owned: boolean, equipped: boolean): void {
     const W = this.scale.width, H = this.scale.height;
     const w = W - 32, h = 52, y = H - DETAIL.buttonArea / 2;
-    const box = this.add.container(W / 2, y);
     if (owned) {
-      const skin = bakeButton(this, `cs_dbtn_${equipped ? 'on' : 'equip'}_${w}`, equipped
-        ? { w, h, radius: 16, top: '#5a4a2a', bottom: '#3a2e14', border: '#ffd34d', borderW: 2, lip: '#2a2010', lipH: 4, gloss: 0 }
-        : { w, h, radius: 16, top: '#fff3a8', bottom: '#ffb81a', border: '#7a4a00', borderW: 3, lip: '#a8650a', lipH: 5, gloss: 0 });
-      box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-      box.add(this.add.text(0, -1, equipped ? '장착 중' : '장착', {
-        fontSize: '19px', fontStyle: 'bold', color: equipped ? '#ffd34d' : '#5b2e0e', stroke: equipped ? '#000000' : '#ffffff', strokeThickness: equipped ? 3 : 4,
-      }).setOrigin(0.5));
+      const box = termButton(this, W / 2, y, w, h, equipped ? '장착 중' : '장착', { inverse: !equipped, size: 19 });
       panel.add(box);
       if (!equipped) {
         wireButton(this, box, w, h, () => {
@@ -1552,18 +1614,9 @@ export default class CharacterSelectScene extends BaseScene {
       return;
     }
     const where = this.whereToPull(def);
-    const skin = bakeButton(this, `cs_dbtn_pull_${where.length ? 'on' : 'off'}_${w}`, where.length
-      ? { w, h, radius: 16, top: '#5a24a8', bottom: '#1e0a40', border: '#ffd34d', borderW: 3, lip: '#5a1e9c', lipH: 5, gloss: 0, glow: 'rgba(255,200,90,0.6)' }
-      : { w, h, radius: 16, top: '#4a4458', bottom: '#2a2638', border: '#6a6488', borderW: 2, lip: '#1e1a2a', lipH: 4, gloss: 0 });
-    box.add(this.add.image(0, 0, skin.key).setOrigin(0.5, skin.originY));
-    const label = this.add.text(0, -9, '뽑기로', {
-      fontSize: '19px', fontStyle: 'bold', color: '#ffffff', stroke: '#2a0a4a', strokeThickness: 4,
-    }).setOrigin(0.5);
-    if (where.length) gradientText(label, [[0, '#fff7c2'], [0.5, '#ffd34d'], [1, '#ff9f1a']]);
-    box.add(label);
-    box.add(this.add.text(0, 13, where.length ? `${where.join(' · ')}에서 나와요` : '지금 열린 뽑기에는 없어요', {
-      fontSize: '11px', color: '#e8dcff', fontStyle: 'bold',
-    }).setOrigin(0.5));
+    const box = termButton(this, W / 2, y, w, h, '뽑기로', {
+      inverse: where.length > 0, size: 19, sub: where.length ? `${where.join(' · ')}에서 나와요` : '지금 열린 뽑기에는 없어요',
+    });
     panel.add(box);
     if (where.length) {
       wireButton(this, box, w, h, () => {
@@ -1625,16 +1678,13 @@ export default class CharacterSelectScene extends BaseScene {
   }
 
 
-  /** 돌아가기 — 메인 화면 버튼과 같은 판 */
+  /** 돌아가기 — 흰 테 칸 「← 돌아가기」 (흰 터미널) */
   private createBackButton() {
     const W = this.scale.width, H = this.scale.height;
-    const { originY } = bakeButton(this, 'cs_back', {
-      w: 200, h: 44, radius: 22, top: '#4a4a70', bottom: '#24243c', border: '#8a8ab8', borderW: 2,
-      lip: '#16162a', lipH: 4, gloss: 0.5,
-    });
+    const bw = W - 32, bh = 38;
     const box = this.add.container(W / 2, H - 40).setDepth(10);
-    box.add(this.add.image(0, 0, 'cs_back').setOrigin(0.5, originY));
-    box.add(this.add.text(0, 0, '← 돌아가기', { fontSize: '17px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5));
-    wireButton(this, box, 200, 44, () => this.scene.start(this.returnScene));
+    box.add(addTermPanel(this, -bw / 2, -bh / 2, bw, bh, { border: 'strong', fill: 'solid' }));
+    box.add(termText(this, 0, 0, '← 돌아가기', { size: 15, bold: true, color: T.hiCss }).setOrigin(0.5));
+    wireButton(this, box, bw, bh, () => this.scene.start(this.returnScene));
   }
 }
