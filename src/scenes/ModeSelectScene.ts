@@ -64,6 +64,10 @@ function bestThisMonth(): number {
   return Math.max(0, ...Object.values(Difficulty).map(d => getHighScore(d)));
 }
 
+/** 홈 위 줄 높이 · 오른쪽 네모(설정 · 랭킹 · 노트) 한 변 — u 단위. 세 네모는 같은 크기다 */
+const TOP_BAR_H = 9.6;
+const RAIL_BOX = 8.7;
+
 export default class ModeSelectScene extends BaseScene {
   private skorText!: Phaser.GameObjects.Text;
   private settingsPanel: Phaser.GameObjects.Container | null = null;
@@ -384,7 +388,7 @@ export default class ModeSelectScene extends BaseScene {
   /** 위 줄 — 왼쪽 캐릭터 칩(얼굴 네모 · 이름 · 이번 달 최고) · 오른쪽 SKOR 칸 · 설정 네모 */
   private createTopBar(def: CharacterDef, L: { x0: number; fw: number; u: number; g: number }) {
     const { x0, fw, u, g } = L;
-    const h = 9.6 * u, face = 8.7 * u;
+    const h = TOP_BAR_H * u, face = 8.7 * u;
     const best = bestThisMonth();
 
     const name = this.shade(this.add.text(0, 0, def.name, { fontSize: this.fs(3.3, u), color: T.hiCss, fontStyle: 'bold' }).setOrigin(0, 0.5));
@@ -407,8 +411,8 @@ export default class ModeSelectScene extends BaseScene {
     chip.add(name.setPosition(tx, -1.4 * u));
     chip.add(sub.setPosition(tx, 2.1 * u));
 
-    // 설정 — 오른쪽 끝 네모(선 아이콘)
-    const sq = 7 * u, sy = g + (h - sq) / 2;
+    // 설정 — 오른쪽 끝 네모(선 아이콘). 아래 랭킹 · 노트와 같은 크기(RAIL_BOX) — 대표 12-02 「설정 칸은 왜 사이즈가 다르냐」
+    const sq = RAIL_BOX * u, sy = g + (h - sq) / 2;
     const sx = x0 + fw - g - sq;
     const set = this.makeBox(sx, sy, sq, sq, () => this.showSettingsPanel(), true);
     set.add(this.darkBox(sq, sq, 0.72));
@@ -426,25 +430,24 @@ export default class ModeSelectScene extends BaseScene {
     coin.add(this.skorText.setPosition(pw / 2 - 2.6 * u, 0));
   }
 
-  /** 오른쪽 줄 — 랭킹 · 노트(릴리즈 노트). 어두운 네모 + 선 아이콘 + 아래 이름 */
+  /**
+   * 오른쪽 줄 — 랭킹 · 노트(릴리즈 노트). 어두운 네모 + 선 아이콘, 이름 글자는 없다(대표 12-02 「랭킹, 노트 단어는 없애줘」).
+   * 위 줄의 설정 네모와 같은 크기 · 같은 간격으로 세로 한 줄
+   */
   private createRail(L: { x0: number; fw: number; u: number; g: number }) {
     const { x0, fw, u, g } = L;
-    const d = 8.7 * u, x = x0 + fw - g - d;
+    const d = RAIL_BOX * u, x = x0 + fw - g - d;
     // 누름 칸은 wireButton 이 MIN_TOUCH 까지 넓힌다 — 좁은 화면에서도 설정 · 랭킹 · 노트 누름 칸이 겹치지 않게 띄운다 (리뷰 4회차)
-    const hit = Math.max(d, MIN_TOUCH);
-    const setBottom = g + 4.8 * u + Math.max(7 * u, MIN_TOUCH) / 2;   // 설정 네모 가운데(위 줄 가운데) + 누름 칸 절반
-    const y0 = Math.max(g + 11.4 * u, setBottom + 1 + hit / 2 - d / 2);
-    const step = Math.max(16 * u, hit + 2);
-    const items: ['rank' | 'note', string, () => void][] = [
-      ['rank', '랭킹', () => this.go('LeaderboardScene')],
-      ['note', '노트', () => this.go('ReleaseNotesScene')],
+    const step = Math.max(d + 2.4 * u, Math.max(d, MIN_TOUCH) + 2);
+    const setTop = g + (TOP_BAR_H * u - d) / 2;   // 위 줄 설정 네모의 위 끝(createTopBar 와 같은 식)
+    const items: ['rank' | 'note', () => void][] = [
+      ['rank', () => this.go('LeaderboardScene')],
+      ['note', () => this.go('ReleaseNotesScene')],
     ];
-    items.forEach(([icon, label, go], i) => {
-      const y = y0 + i * step;
-      const box = this.makeBox(x, y, d, d, go);
+    items.forEach(([icon, go], i) => {
+      const box = this.makeBox(x, setTop + (i + 1) * step, d, d, go);
       box.add(this.darkBox(d, d));
       box.add(this.lineIcon(icon, 5.4 * u));
-      box.add(this.shade(this.add.text(0, d / 2 + 2.2 * u, label, { fontSize: this.fs(2.3, u), color: T.hiCss, fontStyle: 'bold' }).setOrigin(0.5)));
     });
   }
 
