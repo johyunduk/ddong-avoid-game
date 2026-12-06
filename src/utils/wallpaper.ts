@@ -5,6 +5,8 @@ export interface BackgroundDef {
   thumbPath: string;  // public/ 기준 경로
   bgKey: string;      // 인게임 배경용 Phaser 텍스처 키
   bgPath: string;     // public/ 기준 경로
+  /** 이 배경으로 하는 판의 배경음(public/ 기준) — 지금 곡(poop.mp3) 멜로디를 배경 분위기로 바꾼 곡. 없으면 기본 곡(배경 I) */
+  bgmPath?: string;
   description: string;
   /** 이벤트 픽업에서만 나온다 — 상시 뽑기 · 픽업 배너의 '그 외 배경'에서 빠진다 (src/config/banners.ts) */
   eventOnly?: boolean;
@@ -38,6 +40,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/backgrounds/background3.webp',
     bgKey: 'background3',
     bgPath: 'assets/backgrounds/background3.webp',
+    bgmPath: 'assets/bgms/wallpapers/bg_normal.mp3',
     description: 'NORMAL 기본 배경',
   },
   {
@@ -47,6 +50,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/backgrounds/background2.webp',
     bgKey: 'background2',
     bgPath: 'assets/backgrounds/background2.webp',
+    bgmPath: 'assets/bgms/wallpapers/bg_hard.mp3',
     description: 'HARD · EXTREME 기본 배경',
   },
   {
@@ -56,6 +60,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/hanok_thumb.webp',
     bgKey: 'wp_hanok_bg',
     bgPath: 'assets/wallpapers/hanok_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/hanok.mp3',
     description: '처마 끝에 달빛이 내려앉은 고요한 한옥 마당',
   },
   {
@@ -65,6 +70,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/lake_thumb.webp',
     bgKey: 'wp_lake_bg',
     bgPath: 'assets/wallpapers/lake_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/lake.mp3',
     description: '물레방아 도는 섬 마을과 빨간 돛배가 떠 있는 맑은 호수',
   },
   {
@@ -74,6 +80,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/maehwa_thumb.webp',
     bgKey: 'wp_maehwa_bg',
     bgPath: 'assets/wallpapers/maehwa_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/maehwa.mp3',
     description: '눈 덮인 한옥 마을, 해 질 녘에 핀 붉은 매화',
   },
   {
@@ -83,6 +90,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/gold_mine_thumb.webp',
     bgKey: 'wp_gold_mine_bg',
     bgPath: 'assets/wallpapers/gold_mine_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/gold_mine.mp3',
     description: '반짝이는 금맥이 흐르는 지하 광산',
   },
   {
@@ -92,6 +100,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/fantasy_thumb.webp',
     bgKey: 'wp_fantasy_bg',
     bgPath: 'assets/wallpapers/fantasy_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/fantasy.mp3',
     description: '깃발 휘날리는 성채 앞 기사들의 진영',
   },
   // ── SR 캐릭터 배경화면 일곱 장 (2026-10-09) — 원본: ddong-fx-work/backgrounds/new/_bundle/bundle.json ──
@@ -103,6 +112,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/ted_thumb.webp',
     bgKey: 'wp_ted_bg',
     bgPath: 'assets/wallpapers/ted_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/ted.mp3',
     description: '새벽 안개 속, 거대한 말들이 잠든 흑백의 광장',
   },
   {
@@ -113,6 +123,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/heidi_thumb.webp',
     bgKey: 'wp_heidi_bg',
     bgPath: 'assets/wallpapers/heidi_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/heidi.mp3',
     description: '등불이 걸린 큰길 끝, 발바닥 문이 기다리는 봄 아침',
   },
   {
@@ -123,6 +134,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/red_thumb.webp',
     bgKey: 'wp_red_bg',
     bgPath: 'assets/wallpapers/red_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/red.mp3',
     description: '비 갠 오후, 레드가 로봇을 고치는 고철 정비장',
   },
   {
@@ -132,6 +144,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/k_thumb.webp',
     bgKey: 'wp_k_bg',
     bgPath: 'assets/wallpapers/k_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/k.mp3',
     description: '네 기둥 사이 흰 무대 위, 흐린 하늘 아래 결전 직전',
   },
   {
@@ -141,6 +154,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/hacker_thumb.webp',
     bgKey: 'wp_hacker_bg',
     bgPath: 'assets/wallpapers/hacker_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/hacker.mp3',
     description: '서리 내린 맑은 겨울 아침, 불 꺼진 서버 방',
   },
   {
@@ -150,6 +164,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/glitch_thumb.webp',
     bgKey: 'wp_glitch_bg',
     bgPath: 'assets/wallpapers/glitch_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/glitch.mp3',
     description: '해 지기 직전, 복숭아빛 하늘에 네온이 켜지는 거리',
   },
   {
@@ -159,6 +174,7 @@ export const WALLPAPERS: BackgroundDef[] = [
     thumbPath: 'assets/wallpapers/noise_thumb.webp',
     bgKey: 'wp_noise_bg',
     bgPath: 'assets/wallpapers/noise_bg.webp',
+    bgmPath: 'assets/bgms/wallpapers/noise.mp3',
     description: '연보라 안개 속, 빈 마을로 이어지는 조용한 숲길',
   },
 ];

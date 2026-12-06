@@ -367,12 +367,21 @@ export default class GameScene extends BaseScene {
       if (!this.textures.exists('xmas_poop_beard')) this.load.image('xmas_poop_beard', 'assets/poops/xmas_beard_poop.webp');
     }
 
-    // BGM
-    if (this.difficulty === Difficulty.EXTREME && isChristmasSeason()) {
-      if (!this.cache.audio.exists('xmasBgMusic')) this.load.audio('xmasBgMusic', 'assets/bgms/xmas_poop.mp3');
-    } else {
-      if (!this.cache.audio.exists('bgMusic')) this.load.audio('bgMusic', 'assets/bgms/poop.mp3');
-    }
+    // BGM — 이 판 곡 하나만 받는다(Web Audio 는 곡 전체를 PCM 으로 들고 있다 — 70초 ≈ 25MB)
+    const music = this.stageMusic();
+    if (!this.cache.audio.exists(music.key)) this.load.audio(music.key, music.path);
+  }
+
+  /**
+   * 이 판의 배경음 — 크리스마스 EXTREME 은 크리스마스 곡, 아니면 이 판 배경(고른 배경화면, 없으면 난이도 기본 배경)의 곡(대표 12-06).
+   * 곡이 없는 배경(배경 I)과 튜토리얼은 기본 곡
+   */
+  private stageMusic(): { key: string; path: string } {
+    if (this.difficulty === Difficulty.EXTREME && isChristmasSeason()) return { key: 'xmasBgMusic', path: 'assets/bgms/xmas_poop.mp3' };
+    const wp = this.tutorialMode ? undefined
+      : this.selectedWpId ? getWallpaperDef(this.selectedWpId)
+      : WALLPAPERS.find(w => w.bgKey === this.baseBackgroundKey());
+    return wp?.bgmPath ? { key: `bgm_${wp.id}`, path: wp.bgmPath } : { key: 'bgMusic', path: 'assets/bgms/poop.mp3' };
   }
 
   /** 시트 조회용 캐릭터 id — 전용 스프라이트가 없는 캐릭터는 치비로 폴백한다 */
@@ -434,11 +443,8 @@ export default class GameScene extends BaseScene {
     const tutGround = this.tutorialMode && this.textures.exists('tut_ground');
     this.bgImage = addBackground(this, tutGround ? 'tut_ground' : backgroundKey, W, H);
 
-    // BGM 키 결정 (preload에서 이미 로드됨)
-    let bgMusicKey = 'bgMusic';
-    if (this.difficulty === Difficulty.EXTREME && isChristmasSeason()) {
-      bgMusicKey = 'xmasBgMusic';
-    }
+    // BGM 키 결정 (preload 에서 받았다). 이 판 곡을 못 받았으면(네트워크) 기본 곡, 그것도 없으면 소리 없이
+    const bgMusicKey = [this.stageMusic().key, 'bgMusic'].find(k => this.cache.audio.exists(k));
 
     // 이전 bgMusic 인스턴스가 있으면 전역 SoundManager에서 제거
     if (this.bgMusic) {
@@ -446,8 +452,10 @@ export default class GameScene extends BaseScene {
     }
 
     // BGM 재생 (preload에서 이미 로드 완료됨)
-    this.bgMusic = this.sound.add(bgMusicKey, { loop: true, volume: 0.5 });
-    this.bgMusic.play();
+    if (bgMusicKey) {
+      this.bgMusic = this.sound.add(bgMusicKey, { loop: true, volume: 0.5 });
+      this.bgMusic.play();
+    }
 
     // 월드 바운드 설정 (플레이어가 화면 안쪽에만 머무르도록)
     this.physics.world.setBounds(15, 0, W - 30, H);
@@ -633,10 +641,12 @@ export default class GameScene extends BaseScene {
       if (this.restarting) return;
       releaseGameOverArt(this);
       releaseHeavyCharacterAssets(this);
-      // 크리스마스 곡은 EXTREME 판 몫 — 소리 객체를 먼저 부수고(버퍼를 잡고 있다) PCM(64MB)을 내린다
-      if (this.cache.audio.exists('xmasBgMusic')) {
-        if (this.bgMusic?.key === 'xmasBgMusic') this.bgMusic.destroy();
-        this.cache.audio.remove('xmasBgMusic');
+      // 크리스마스 곡(EXTREME 판) · 배경 곡은 그 판 몫 — 소리 객체를 먼저 부수고(버퍼를 잡고 있다) PCM(크리스마스 64MB · 배경 곡 25MB)을 내린다.
+      // 기본 곡(bgMusic)은 난이도 고르기 화면이 미리 받아 두는 곡이라 둔다. 다시 하기면(위에서 return) 같은 곡을 다시 쓴다
+      for (const k of this.cache.audio.getKeys()) {
+        if (k !== 'xmasBgMusic' && !k.startsWith('bgm_wp_')) continue;
+        if (this.bgMusic?.key === k) this.bgMusic.destroy();
+        this.cache.audio.remove(k);
       }
     });
 
